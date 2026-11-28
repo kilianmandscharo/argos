@@ -3,6 +3,19 @@ const test_utils = @import("test_utils.zig");
 const ast = @import("ast.zig");
 const vm = @import("vm.zig");
 
+pub fn scanSource(ast_arena: std.mem.Allocator, script_context: *vm.ScriptContext) ![]const Token {
+    var tokens: std.ArrayList(Token) = .empty;
+    var scanner = try Scanner.init(script_context);
+
+    while (true) {
+        const token = try scanner.next();
+        try tokens.append(ast_arena, token);
+        if (token.type == .Eof) break;
+    }
+
+    return tokens.items;
+}
+
 pub const TokenType = enum {
     LParen,
     RParen,

@@ -88,11 +88,12 @@ fn expectTag(expected: anytype, actual: anytype) !void {
     try std.testing.expectEqual(std.meta.activeTag(expected), std.meta.activeTag(actual));
 }
 
-fn expectExpression(expected: *const ast.Expression, actual: *const ast.Expression) anyerror!void {
-    try expectExpressionData(expected.data, actual.data);
-}
+fn expectExpression(expected_expr: *const ast.Expression, actual_expr: *const ast.Expression) anyerror!void {
+    std.debug.print("{f} == {f}\n", .{ expected_expr, actual_expr });
 
-fn expectExpressionData(expected: ast.ExpressionData, actual: ast.ExpressionData) !void {
+    const expected = expected_expr.data;
+    const actual = actual_expr.data;
+
     try expectTag(expected, actual);
 
     switch (expected) {
@@ -984,6 +985,28 @@ test "match expression" {
                 .{ .pattern = t.String("baz"), .expression = t.Int(44) },
             }),
         },
+        .{
+            .description = "expression after match",
+            .input =
+            \\foo = () -> (
+            \\    a = match "foo" with
+            \\    | "foo" -> 42
+            \\    | "bar" -> 43
+            \\    ~5
+            \\)
+            ,
+            .expected_expression = t.Decl("foo", t.Func(
+                "foo",
+                &.{},
+                t.Grouping(&.{
+                    t.Decl("a", t.Match(t.String("foo"), &.{
+                        .{ .pattern = t.String("foo"), .expression = t.Int(42) },
+                        .{ .pattern = t.String("bar"), .expression = t.Int(43) },
+                    })),
+                    t.Unary(.Tilde, t.Int(5)),
+                }),
+            )),
+        },
     };
 
     try test_utils.runTestsWithArena(
@@ -1036,6 +1059,71 @@ test "if expression" {
                 .{ .condition = t.Ident("baz"), .then = t.Int(44) },
             }, t.Int(45)),
         },
+        .{
+            .description = "if without else followed by expression in grouping",
+            .input =
+            \\(
+            \\    a = if foo then 1
+            \\
+            \\    ~5
+            \\)
+            ,
+            .expected_expression = t.Grouping(&.{
+                t.Decl("a", t.If(&.{
+                    .{ .condition = t.Ident("foo"), .then = t.Int(1) },
+                }, null)),
+                t.Unary(.Tilde, t.Int(5)),
+            }),
+        },
+        .{
+            .description = "if elif without else followed by expression in grouping",
+            .input =
+            \\(
+            \\    a = if foo then 1
+            \\    elif bar then 2
+            \\
+            \\    ~5
+            \\)
+            ,
+            .expected_expression = t.Grouping(&.{
+                t.Decl("a", t.If(&.{
+                    .{ .condition = t.Ident("foo"), .then = t.Int(1) },
+                    .{ .condition = t.Ident("bar"), .then = t.Int(2) },
+                }, null)),
+                t.Unary(.Tilde, t.Int(5)),
+            }),
+        },
+        .{
+            .description = "if with else followed by expression in grouping",
+            .input =
+            \\(
+            \\    a = if foo then 1
+            \\    else 2
+            \\
+            \\    ~5
+            \\)
+            ,
+            .expected_expression = t.Grouping(&.{
+                t.Decl("a", t.If(&.{
+                    .{ .condition = t.Ident("foo"), .then = t.Int(1) },
+                }, t.Int(2))),
+                t.Unary(.Tilde, t.Int(5)),
+            }),
+        },
+        .{
+            .description = "blank lines before elif and else are still allowed",
+            .input =
+            \\if foo then 1
+            \\
+            \\elif bar then 2
+            \\
+            \\else 3
+            ,
+            .expected_expression = t.If(&.{
+                .{ .condition = t.Ident("foo"), .then = t.Int(1) },
+                .{ .condition = t.Ident("bar"), .then = t.Int(2) },
+            }, t.Int(3)),
+        },
     };
 
     try test_utils.runTestsWithArena(
@@ -1080,6 +1168,13 @@ test "grouping" {
                 t.Decl("b", t.Int(1)),
                 t.Binary(t.Ident("a"), .Plus, t.Ident("b")),
             }),
+        },
+        .{
+            .description = "grouping items without separator",
+            .input =
+            \\(1 2)
+            ,
+            .expect_error = true,
         },
     };
 

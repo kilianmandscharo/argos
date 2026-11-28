@@ -7,41 +7,37 @@ const constants = @import("constants.zig");
 const vm = @import("vm.zig");
 
 pub fn createAst(ast_arena: std.mem.Allocator, script_context: *vm.ScriptContext) !*const ast.Expression {
-    var s = try scanner.Scanner.init(script_context);
-    var p = try Parser.init(ast_arena, &s, script_context);
-    return try p.parseProgram();
+    const tokens = try scanner.scanSource(ast_arena, script_context);
+    var parser = try Parser.init(ast_arena, script_context, tokens);
+    return try parser.parseProgram();
 }
 
 pub const Parser = struct {
-    current: scanner.Token,
-    previous: ?scanner.Token,
-    scanner: *scanner.Scanner,
+    current: usize,
+    previous: usize,
     ast_arena: std.mem.Allocator,
     debug_indent: usize = 0,
     script_context: *vm.ScriptContext,
-    ctx: struct {
-        current_decl_name: ?[]const u8,
-    },
+    current_decl_name: ?[]const u8,
+    tokens: []const scanner.Token,
 
-    pub fn init(ast_arena: std.mem.Allocator, s: *scanner.Scanner, script_context: *vm.ScriptContext) !Parser {
-        const current = try s.next();
-        if (current.type == .Eof) {
-            return error.NoTokens;
-        }
+    pub fn init(ast_arena: std.mem.Allocator, script_context: *vm.ScriptContext, tokens: []const scanner.Token) !Parser {
         return Parser{
             .script_context = script_context,
-            .scanner = s,
-            .current = current,
-            .previous = null,
+            .tokens = tokens,
+            .current = 0,
+            .previous = 0,
             .ast_arena = ast_arena,
-            .ctx = .{
-                .current_decl_name = null,
-            },
+            .current_decl_name = null,
         };
     }
 
     fn getPrevious(self: *Parser) scanner.Token {
-        return self.previous.?;
+        return self.tokens[self.previous];
+    }
+
+    pub fn getCurrent(self: *Parser) scanner.Token {
+        return self.tokens[self.current];
     }
 
     fn log(self: *Parser, comptime fmt: []const u8, args: anytype) void {
@@ -62,15 +58,15 @@ pub const Parser = struct {
     pub fn parseProgram(self: *Parser) !*const ast.Expression {
         var expressions: std.ArrayList(*const ast.Expression) = .empty;
 
-        while (self.current.type != .Eof) {
-            try self.chopNewlines();
-            if (self.current.type == .Eof) break;
+        while (self.getCurrent().type != .Eof) {
+            self.chopNewlines();
+            if (self.getCurrent().type == .Eof) break;
             try expressions.append(self.ast_arena, try self.parseExpression());
         }
 
         const grouping = try self.createExpression(.{
             .data = .{ .Grouping = expressions.items },
-            .span = .init(0, self.current.end),
+            .span = .init(0, self.getCurrent().end),
         });
 
         const program = try self.createExpression(.{
@@ -80,7 +76,7 @@ pub const Parser = struct {
                     .body = grouping,
                 },
             },
-            .span = .init(0, self.current.end),
+            .span = .init(0, self.getCurrent().end),
         });
 
         return program;
@@ -91,8 +87,8 @@ pub const Parser = struct {
     }
 
     fn parsePrecedence(self: *Parser, precedence: Precedence) !*const ast.Expression {
-        const prev_token_type = if (self.previous) |p| p.type else null;
-        try self.advance();
+        const prev_token_type = self.getPrevious().type;
+        self.advance();
 
         if (comptime constants.debug_parser) {
             self.log("expression on {s}", .{self.getPrevious().toString()});
@@ -111,9 +107,13 @@ pub const Parser = struct {
                 }
             }
 
-            while (@backingInt(precedence) < getRulePrecedenceValue(self.current.type)) {
-                try self.advance();
-                if (self.current.type == .Eof) break;
+            self.log("precedence = {d} < {d}", .{ @backingInt(precedence), getRulePrecedenceValue(self.getCurrent().type) });
+            while (@backingInt(precedence) < getRulePrecedenceValue(self.getCurrent().type)) {
+                self.advance();
+                if (self.getCurrent().type == .Eof) break;
+
+                self.log("get rule for type {f}", .{self.getPrevious().type});
+
                 const t = self.getPrevious().type;
                 if (getRule(t).infix) |infixFn| {
                     if (comptime constants.debug_parser) {
@@ -122,6 +122,8 @@ pub const Parser = struct {
                     left = try infixFn(self, left);
                 }
             }
+
+            self.log("leave loop", .{});
 
             return left_owned;
         } else {
@@ -134,11 +136,11 @@ pub const Parser = struct {
         var expect_line_end_separator = false;
         var line_end_separator: ?scanner.TokenType = end_of_line;
 
-        while (!try self.match(delimiter)) {
-            try self.chopNewlines();
+        while (!self.match(delimiter)) {
+            self.chopNewlines();
 
-            if (try self.match(.Eof)) return self.errorAtCurrent("Reached EOF.");
-            if (try self.match(delimiter)) break;
+            if (self.check(.Eof)) return self.errorAtCurrent("Reached EOF.");
+            if (self.match(delimiter)) break;
 
             if (expect_line_end_separator) return self.errorAtPrevious("expected line end separator");
 
@@ -150,55 +152,61 @@ pub const Parser = struct {
             }
 
             if (line_end_separator) |sep| {
-                if (!try self.match(sep)) expect_line_end_separator = true;
+                if (!self.match(sep)) expect_line_end_separator = true;
+            } else {
+                expect_line_end_separator = true;
             }
         }
 
         return items;
     }
 
-    fn advance(self: *Parser) !void {
+    fn advance(self: *Parser) void {
         self.previous = self.current;
-        self.current = try self.scanner.next();
+        self.current += 1;
     }
 
-    fn chopNewlines(self: *Parser) !void {
-        while (self.check(.NewLine)) {
-            try self.advance();
-        }
+    fn peekPastNewlines(self: *Parser) scanner.TokenType {
+        var i = self.current;
+        while (self.tokens[i].type == .NewLine) : (i += 1) {}
+        return self.tokens[i].type;
+    }
+
+    fn chopNewlines(self: *Parser) void {
+        while (self.check(.NewLine)) self.advance();
     }
 
     fn consume(self: *Parser, expected: scanner.TokenType, comptime message: []const u8) !void {
         if (self.check(expected)) {
-            try self.advance();
+            self.advance();
             return;
         }
         return self.errorAtCurrent(message);
     }
 
-    fn match(self: *Parser, token_type: scanner.TokenType) !bool {
+    fn match(self: *Parser, token_type: scanner.TokenType) bool {
         if (!self.check(token_type)) return false;
-        try self.advance();
+        self.advance();
         return true;
     }
 
     fn check(self: *Parser, token_type: scanner.TokenType) bool {
-        return self.current.type == token_type;
+        return self.getCurrent().type == token_type;
     }
 
     fn isLineEnd(self: *Parser) bool {
-        const token_type = self.current.type;
+        const token_type = self.getCurrent().type;
         return token_type == .NewLine or token_type == .Eof;
     }
 
-    fn matchLineEnd(self: *Parser) !void {
+    fn matchLineEnd(self: *Parser) void {
         if (self.isLineEnd()) {
-            try self.advance();
+            self.advance();
         }
     }
 
     fn errorAtCurrent(self: *Parser, comptime message: []const u8) anyerror {
-        return self.errorAt(.init(self.current.start, self.current.end), message);
+        return self.errorAt(.init(self.getCurrent().start, self.getCurrent().end), message);
     }
 
     fn errorAtPrevious(self: *Parser, comptime message: []const u8) anyerror {
@@ -269,7 +277,7 @@ fn parseList(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expressi
         .RBracket,
         .Comma,
     );
-    return .init(.{ .List = items.items }, .init(token.start, parser.current.end));
+    return .init(.{ .List = items.items }, .init(token.start, parser.getCurrent().end));
 }
 
 fn parseRecord(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
@@ -295,21 +303,21 @@ fn parseRecord(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expres
             return std.mem.lessThan(u8, a.key, b.key);
         }
     }.lessThan);
-    return .init(.{ .Record = entries.items }, .init(token.start, parser.current.end));
+    return .init(.{ .Record = entries.items }, .init(token.start, parser.getCurrent().end));
 }
 
 fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
     const token = parser.getPrevious();
     const in_decl = if (prev_token_type) |t| t == .Assign else false;
 
-    if (try parser.match(.RParen)) {
-        if (try parser.match(.Arrow)) {
-            try parser.chopNewlines();
-            const name = if (in_decl) parser.ctx.current_decl_name else null;
+    if (parser.match(.RParen)) {
+        if (parser.match(.Arrow)) {
+            parser.chopNewlines();
+            const name = if (in_decl) parser.current_decl_name else null;
             const body = try parser.parseExpression();
-            return .init(.{ .Function = .{ .params = &.{}, .body = body, .name = name } }, .init(token.start, parser.current.end));
+            return .init(.{ .Function = .{ .params = &.{}, .body = body, .name = name } }, .init(token.start, parser.getCurrent().end));
         }
-        return .init(.{ .Unit = {} }, .init(token.start, parser.current.end));
+        return .init(.{ .Unit = {} }, .init(token.start, parser.getCurrent().end));
     }
 
     const expressions = try parser.parseSeparated(
@@ -323,9 +331,9 @@ fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expr
         null,
     );
 
-    if (try parser.match(.Arrow)) {
-        try parser.chopNewlines();
-        const function_name = if (in_decl) parser.ctx.current_decl_name else null;
+    if (parser.match(.Arrow)) {
+        parser.chopNewlines();
+        const function_name = if (in_decl) parser.current_decl_name else null;
         const body = try parser.parseExpression();
 
         var params: std.ArrayList(ast.FunctionParam) = .empty;
@@ -341,14 +349,14 @@ fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expr
             }
         }
 
-        return .init(.{ .Function = .{ .params = params.items, .body = body, .name = function_name } }, .init(token.start, parser.current.end));
+        return .init(.{ .Function = .{ .params = params.items, .body = body, .name = function_name } }, .init(token.start, parser.getCurrent().end));
     }
 
     if (expressions.items.len == 1) {
         return expressions.items[0].*;
     }
 
-    return .init(.{ .Grouping = expressions.items }, .init(token.start, parser.current.end));
+    return .init(.{ .Grouping = expressions.items }, .init(token.start, parser.getCurrent().end));
 }
 
 fn parseMatch(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
@@ -361,9 +369,10 @@ fn parseMatch(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Express
     var arms: std.ArrayList(ast.MatchArm) = .empty;
 
     while (true) {
-        try parser.chopNewlines();
+        if (parser.peekPastNewlines() != .Pipe) break;
 
-        if (!try parser.match(.Pipe)) break;
+        parser.chopNewlines();
+        parser.advance();
 
         const pattern = try parser.parseExpression();
         try parser.consume(.Arrow, "expect '->' after match pattern");
@@ -372,7 +381,14 @@ fn parseMatch(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Express
         try arms.append(parser.ast_arena, .{ .pattern = pattern, .expression = expression });
     }
 
-    return .init(.{ .Match = .{ .target = target, .arms = arms.items } }, .init(token.start, parser.current.end));
+    return .init(.{ .Match = .{ .target = target, .arms = arms.items } }, .init(token.start, parser.getCurrent().end));
+}
+
+fn parseIfArm(parser: *Parser, arms: *std.ArrayList(ast.IfArm)) !void {
+    const condition = try parser.parseExpression();
+    try parser.consume(.Then, "expect 'then' after if target expression");
+    parser.chopNewlines();
+    try arms.append(parser.ast_arena, .{ .condition = condition, .then = try parser.parseExpression() });
 }
 
 fn parseIf(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
@@ -382,27 +398,21 @@ fn parseIf(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression
     var arms: std.ArrayList(ast.IfArm) = .empty;
     var data: ast.ExpressionData = .{ .If = .{ .arms = &.{}, .alt = null } };
 
+    try parseIfArm(parser, &arms);
+
     while (true) {
-        try parser.chopNewlines();
+        const t = parser.peekPastNewlines();
+        if (t != .Elif and t != .Else) break;
 
-        if (arms.items.len == 0) {
-            const condition = try parser.parseExpression();
-            try parser.consume(.Then, "expect 'then' after if target expression");
-            try parser.chopNewlines();
-            try arms.append(parser.ast_arena, .{ .condition = condition, .then = try parser.parseExpression() });
+        parser.chopNewlines();
+
+        if (parser.match(.Elif)) {
+            try parseIfArm(parser, &arms);
             continue;
         }
 
-        if (try parser.match(.Elif)) {
-            const condition = try parser.parseExpression();
-            try parser.consume(.Then, "expect 'then' after elif target expression");
-            try parser.chopNewlines();
-            try arms.append(parser.ast_arena, .{ .condition = condition, .then = try parser.parseExpression() });
-            continue;
-        }
-
-        if (try parser.match(.Else)) {
-            try parser.chopNewlines();
+        if (parser.match(.Else)) {
+            parser.chopNewlines();
             const alt = try parser.parseExpression();
             data.If.alt = alt;
         }
@@ -411,7 +421,7 @@ fn parseIf(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression
     }
 
     data.If.arms = arms.items;
-    return .init(data, .init(token.start, parser.current.end));
+    return .init(data, .init(token.start, parser.getCurrent().end));
 }
 
 fn parseBinary(parser: *Parser, left: ast.Expression) !ast.Expression {
@@ -448,7 +458,7 @@ fn parseCall(parser: *Parser, left: ast.Expression) !ast.Expression {
 
     const left_owned = try parser.createExpression(left);
 
-    return .init(.{ .Call = .{ .function = left_owned, .args = args.items } }, .init(left.span.start, parser.current.end));
+    return .init(.{ .Call = .{ .function = left_owned, .args = args.items } }, .init(left.span.start, parser.getCurrent().end));
 }
 
 fn parseDeclaration(parser: *Parser, left: ast.Expression) !ast.Expression {
@@ -456,13 +466,13 @@ fn parseDeclaration(parser: *Parser, left: ast.Expression) !ast.Expression {
         return parser.errorAtPrevious("expect identifier on left side of declaration");
     }
 
-    const before = parser.ctx.current_decl_name;
-    parser.ctx.current_decl_name = left.data.Identifier;
-    defer parser.ctx.current_decl_name = before;
+    const before = parser.current_decl_name;
+    parser.current_decl_name = left.data.Identifier;
+    defer parser.current_decl_name = before;
 
     const right = try parser.parseExpression();
 
-    return .init(.{ .Declaration = .{ .left = left.data.Identifier, .right = right } }, .init(left.span.start, parser.current.end));
+    return .init(.{ .Declaration = .{ .left = left.data.Identifier, .right = right } }, .init(left.span.start, parser.getCurrent().end));
 }
 
 const Precedence = enum(u8) {

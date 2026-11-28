@@ -1,3 +1,7 @@
-foo = (x = 1) -> x * 2
-bar = "bar"
-print(foo(bar))
+foo = () -> (
+    a = match "foo" with
+    | "foo" -> 42
+    | "bar" -> 43
+
+    ~5
+)
