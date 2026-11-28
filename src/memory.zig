@@ -44,6 +44,10 @@ pub const RuntimeAllocator = struct {
             current = next;
         }
         self.gray_stack.deinit(self.backing);
+
+        if (constants.vm_test_mode) {
+            if (self.bytes_allocated != 0) @panic("bytes_allocated not 0");
+        }
     }
 
     pub fn allocator(self: *RuntimeAllocator) std.mem.Allocator {

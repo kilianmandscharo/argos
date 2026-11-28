@@ -107,12 +107,9 @@ pub const Parser = struct {
                 }
             }
 
-            self.log("precedence = {d} < {d}", .{ @backingInt(precedence), getRulePrecedenceValue(self.getCurrent().type) });
             while (@backingInt(precedence) < getRulePrecedenceValue(self.getCurrent().type)) {
                 self.advance();
                 if (self.getCurrent().type == .Eof) break;
-
-                self.log("get rule for type {f}", .{self.getPrevious().type});
 
                 const t = self.getPrevious().type;
                 if (getRule(t).infix) |infixFn| {
@@ -122,8 +119,6 @@ pub const Parser = struct {
                     left = try infixFn(self, left);
                 }
             }
-
-            self.log("leave loop", .{});
 
             return left_owned;
         } else {
