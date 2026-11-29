@@ -242,9 +242,15 @@ pub const ObjList = struct {
         return self.data.first == null;
     }
 
-    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        _ = self;
-        try writer.print("<List>", .{});
+    pub fn format(self: *ObjList, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("[", .{});
+        var it = self.iterator();
+        while (it.next()) |item| {
+            const is_last = item.node.next == null;
+            const delimiter = if (is_last) "" else ", ";
+            try writer.print("{f}{s}", .{ item, delimiter });
+        }
+        try writer.print("]", .{});
     }
 
     const ListIterator = struct {
@@ -272,8 +278,7 @@ pub const ObjListItem = struct {
     value: value.Value,
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        _ = self;
-        try writer.print("<ListItem>", .{});
+        try writer.print("{f}", .{self.value});
     }
 };
 

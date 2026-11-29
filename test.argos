@@ -1,1 +1,1 @@
-1 :: 2 :: []
+print(str_split("abc,def,ghi,", ","))

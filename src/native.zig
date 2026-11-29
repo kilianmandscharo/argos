@@ -245,6 +245,36 @@ pub const natives: []const Native = &.{
         }.getDecl,
     },
     .{
+        .name = "str_split",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const s = args[0].asObj().asString();
+                const delimiter = args[1].asObj().asString();
+
+                const list = try vm.runtime_allocator.allocateList();
+                vm.push(value.wrapObj(&list.obj));
+
+                var it = std.mem.splitSequence(u8, s.chars, delimiter.chars);
+                while (it.next()) |item| {
+                    const obj = try vm.runtime_allocator.copyString(item);
+                    try list.prepend(vm.runtime_allocator, value.wrapObj(obj));
+                }
+
+                list.reverse_in_place();
+
+                return vm.pop();
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                return .initMono(
+                    try type_checker.nativeFunction(&.{ c(.String), c(.String) }, try type_checker.list(c(.String))),
+                    &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
         .name = "str_slice",
         .function = struct {
             fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {

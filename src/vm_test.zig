@@ -711,6 +711,17 @@ test "string tests" {
             \\assert(!str_contains("foobar", "barfoo"))
             ,
         },
+        .{
+            .description = "split",
+            .source =
+            \\list = str_split("abc_def_ghi_", "_")
+            \\assert(list_len(list) == 4)
+            \\assert(list_get(list, 0) == "abc")
+            \\assert(list_get(list, 1) == "def")
+            \\assert(list_get(list, 2) == "ghi")
+            \\assert(list_get(list, 3) == "")
+            ,
+        },
     };
 
     try test_utils.runTests(TestCase, "evaluate string tests", &test_cases, run);
