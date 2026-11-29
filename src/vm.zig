@@ -183,12 +183,12 @@ pub const VirtualMachine = struct {
     }
 
     pub fn deinit(self: *VirtualMachine) void {
-        self.strings.deinit(self.gpa);
+        self.strings.deinit(self.gc_alloc);
         self.runtime_allocator.deinit();
     }
 
     pub fn putString(self: *VirtualMachine, s: *object.ObjString) !void {
-        try self.strings.put(self.gpa, s, {});
+        try self.strings.put(self.gc_alloc, s, {});
     }
 
     pub fn findString(self: *VirtualMachine, chars: []const u8, hash: u64) ?*object.Obj {
@@ -341,13 +341,16 @@ pub const VirtualMachine = struct {
                 .True => self.push(value.wrapBool(true)),
                 .False => self.push(value.wrapBool(false)),
                 .Cons => {
-                    const b = self.pop();
-                    const a = self.peekTop();
-                    if (!b.isObjType(.List)) {
-                        return self.runtimeError("invalid right side in cons operation: {s}", .{b.getType()});
-                    }
-                    const new_list = value.wrapObj(try b.asObj().asList().cloneAndPrepend(self.runtime_allocator, a));
-                    self.swapTop(new_list);
+                    const b = self.peekTop();
+                    const a = self.peek(1);
+
+                    const new_list = try b.asObj().asList().clone(self.runtime_allocator);
+                    self.push(value.wrapObj(&new_list.obj));
+
+                    try new_list.prepend(self.runtime_allocator, a);
+
+                    self.swapInPlace(self.pop(), 1);
+                    _ = self.pop();
                 },
                 .AddInt => {
                     const b = self.pop();

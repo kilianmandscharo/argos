@@ -43,10 +43,15 @@ pub const RuntimeAllocator = struct {
             obj.deinit(gc_alloc);
             current = next;
         }
+
         self.gray_stack.deinit(self.backing);
+        self.compiler.globals.deinit(self.allocator());
 
         if (constants.vm_test_mode) {
-            if (self.bytes_allocated != 0) @panic("bytes_allocated not 0");
+            if (self.bytes_allocated != 0) {
+                std.debug.print("expected bytes_allocated to be 0, got {d}\n", .{self.bytes_allocated});
+                @panic("bytes_allocated not 0");
+            }
         }
     }
 
@@ -95,7 +100,21 @@ pub const RuntimeAllocator = struct {
     }
 
     pub fn allocateObject(self: *RuntimeAllocator, T: type) !*T {
+        if (comptime constants.debug_stress_gc) {
+            self.should_collect = false;
+            try self.collectGarbage();
+        }
+
+        if (self.should_collect) {
+            self.should_collect = false;
+            try self.collectGarbage();
+        }
+
         const o = try self.allocator().create(T);
+
+        if (comptime constants.debug_log_gc) {
+            logging.log("0x{x} allocated {d} for {s}", .{ @intFromPtr(o), @sizeOf(T), @typeName(T) }, .{ .module = "Object", .color = .Blue });
+        }
 
         o.obj = .{
             .type = T.KIND,
@@ -104,10 +123,6 @@ pub const RuntimeAllocator = struct {
         };
 
         self.objects = &o.obj;
-
-        if (comptime constants.debug_log_gc) {
-            logDebug("0x{x} allocate {d} for {s}", .{ @intFromPtr(o), @sizeOf(T), @typeName(T) });
-        }
 
         return o;
     }
@@ -176,6 +191,13 @@ pub const RuntimeAllocator = struct {
         return obj;
     }
 
+    pub fn copyOwnedString(self: *RuntimeAllocator, chars: []const u8) !*object.Obj {
+        const hash = std.hash.Wyhash.hash(0, chars);
+        const interned = self.vm.findString(chars, hash);
+        const obj = interned orelse try self.allocateString(chars, hash);
+        return obj;
+    }
+
     pub fn collectGarbage(self: *RuntimeAllocator) !void {
         if (comptime constants.debug_log_gc) {
             logDebug("-- gc begin", .{});
@@ -185,7 +207,7 @@ pub const RuntimeAllocator = struct {
 
         try self.markRoots();
         try self.traceReferences();
-        try self.tableRemoveWhite();
+        self.tableRemoveWhite();
         self.sweep();
 
         self.next_gc = self.bytes_allocated * constants.gc_heap_grow_factor;
@@ -199,6 +221,7 @@ pub const RuntimeAllocator = struct {
     }
 
     fn sweep(self: *RuntimeAllocator) void {
+        const gc_alloc = self.allocator();
         var previous: ?*object.Obj = null;
         var current = self.objects;
         while (current) |obj| {
@@ -214,7 +237,7 @@ pub const RuntimeAllocator = struct {
                 } else {
                     self.objects = current;
                 }
-                unreached.deinit(self);
+                unreached.deinit(gc_alloc);
             }
         }
     }
@@ -222,7 +245,7 @@ pub const RuntimeAllocator = struct {
     fn tableRemoveWhite(self: *RuntimeAllocator) void {
         var it = self.vm.strings.keyIterator();
         while (it.next()) |key| {
-            if (!key.obj.is_marked) {
+            if (!key.*.obj.is_marked) {
                 _ = self.vm.strings.remove(key.*);
             }
         }
@@ -239,15 +262,11 @@ pub const RuntimeAllocator = struct {
 
         switch (obj.type) {
             .Upvalue => {
-                if (obj.asUpvalue().closed) |val| {
-                    try self.markValue(val);
-                }
+                if (obj.asUpvalue().closed) |val| try self.markValue(val);
             },
             .Function => {
                 const function = obj.asFunction();
-                if (function.name) |name| {
-                    try self.markObject(&name.obj);
-                }
+                if (function.name) |name| try self.markObject(&name.obj);
                 try self.markValueArray(function.chunk.constants.items);
             },
             .Closure => {
@@ -262,6 +281,10 @@ pub const RuntimeAllocator = struct {
                 while (it.next()) |item| {
                     try self.markObject(&item.obj);
                 }
+            },
+            .Record => {
+                const record = obj.asRecord();
+                for (record.fields) |field| try self.markValue(field);
             },
             .ListItem => {
                 const item = obj.asListItem();
@@ -284,9 +307,11 @@ pub const RuntimeAllocator = struct {
             current = val.next;
         }
 
-        for (self.compiler.functions.items) |f| try self.markObject(&f.function.obj);
         var it = self.compiler.globals.valueIterator();
         while (it.next()) |obj| try self.markObject(obj.*);
+        if (!self.compiler.compilation_done) {
+            for (self.compiler.functions.items) |f| try self.markObject(&f.function.obj);
+        }
     }
 
     fn markValue(self: *RuntimeAllocator, val: value.Value) !void {

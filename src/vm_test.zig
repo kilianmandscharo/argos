@@ -843,7 +843,7 @@ test "list tests" {
         .{
             .description = "map with lambda",
             .source =
-            \\map = (list, fn, acc) -> 
+            \\map = (list, fn, acc) ->
             \\    match list with
             \\    | [] -> list_reverse(acc)
             \\    | h :: t -> map(t, fn, fn(h) :: acc)
@@ -874,7 +874,7 @@ test "list tests" {
         .{
             .description = "filter with lambda",
             .source =
-            \\filter = (list, fn, acc) -> 
+            \\filter = (list, fn, acc) ->
             \\    match list with
             \\    | [] -> list_reverse(acc)
             \\    | h :: t -> filter(t, fn, if fn(h) then h :: acc else acc)
@@ -888,7 +888,7 @@ test "list tests" {
         .{
             .description = "filter with named function",
             .source =
-            \\filter = (list, fn, acc) -> 
+            \\filter = (list, fn, acc) ->
             \\    match list with
             \\    | [] -> list_reverse(acc)
             \\    | h :: t -> filter(t, fn, if fn(h) then h :: acc else acc)
@@ -903,7 +903,7 @@ test "list tests" {
         .{
             .description = "filter with lambda and records",
             .source =
-            \\filter = (list, fn, acc) -> 
+            \\filter = (list, fn, acc) ->
             \\    match list with
             \\    | [] -> list_reverse(acc)
             \\    | h :: t -> filter(t, fn, if fn(h) then h :: acc else acc)

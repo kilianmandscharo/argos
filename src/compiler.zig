@@ -35,12 +35,8 @@ pub const Function = struct {
         params: ?[]const ast.FunctionParam = null,
     };
 
-    pub fn init(compiler: *Compiler, index: u8, func_name: ?[]const u8, tail_recursive: bool) !*@This() {
+    pub fn init(compiler: *Compiler, index: u8, tail_recursive: bool) !*@This() {
         const function = try compiler.runtime_allocator.allocateFunction();
-        if (func_name) |name| {
-            const obj = try compiler.runtime_allocator.copyString(name);
-            function.name = obj.asString();
-        }
         const owned = try compiler.scratch().create(Function);
         owned.* = .{
             .locals = .empty,
@@ -177,13 +173,14 @@ pub const Compiler = struct {
     scratch_arena: std.heap.ArenaAllocator,
     runtime_allocator: *memory.RuntimeAllocator,
     gc_alloc: std.mem.Allocator,
+    compilation_done: bool,
 
     pub fn init(
         script_context: *virtual_machine.ScriptContext,
         runtime_allocator: *memory.RuntimeAllocator,
         gc_alloc: std.mem.Allocator,
     ) !Compiler {
-        var compiler: Compiler = .{
+        return .{
             .script_context = script_context,
             .functions = .empty,
             .globals = .empty,
@@ -192,13 +189,13 @@ pub const Compiler = struct {
             .scratch_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator),
             .runtime_allocator = runtime_allocator,
             .gc_alloc = gc_alloc,
+            .compilation_done = false,
         };
-        try compiler.initNativeFunctions();
-        return compiler;
     }
 
     pub fn deinit(self: *Compiler) void {
         self.scratch_arena.deinit();
+        self.compilation_done = true;
     }
 
     pub inline fn scratch(self: *Compiler) std.mem.Allocator {
@@ -216,7 +213,7 @@ pub const Compiler = struct {
 
     pub fn initNativeFunctions(self: *Compiler) !void {
         for (native.natives) |item| {
-            try self.globals.put(self.scratch(), item.name, try self.runtime_allocator.allocateNative(item.function));
+            try self.globals.put(self.gc_alloc, item.name, try self.runtime_allocator.allocateNative(item.function));
         }
     }
 
@@ -227,7 +224,7 @@ pub const Compiler = struct {
         params: []const ast.FunctionParam,
     ) !*Function {
         const index = self.functions.items.len;
-        var function = try Function.init(self, @intCast(index), name, tail_recursive);
+        var function = try Function.init(self, @intCast(index), tail_recursive);
         try function.locals.append(self.scratch(), .{
             .is_captured = false,
             .name = name orelse "",
@@ -235,6 +232,13 @@ pub const Compiler = struct {
             .params = params,
         });
         try self.functions.append(self.scratch(), function);
+
+        // allocate the string after appending the function so the gc does not collect the function
+        if (name) |func_name| {
+            const obj = try self.runtime_allocator.copyString(func_name);
+            function.function.name = obj.asString();
+        }
+
         return self.functions.items[index];
     }
 
@@ -243,6 +247,8 @@ pub const Compiler = struct {
     }
 
     pub fn compile(self: *Compiler, program: *const ast.Expression) !*object.ObjFunction {
+        try self.initNativeFunctions();
+
         var type_checker = hm.TypeChecker.init(self.scratch(), self.script_context);
         defer type_checker.deinit();
 

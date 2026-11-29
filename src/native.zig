@@ -257,7 +257,10 @@ pub const natives: []const Native = &.{
                 var it = std.mem.splitSequence(u8, s.chars, delimiter.chars);
                 while (it.next()) |item| {
                     const obj = try vm.runtime_allocator.copyString(item);
-                    try list.prepend(vm.runtime_allocator, value.wrapObj(obj));
+                    const val = value.wrapObj(obj);
+                    vm.push(val);
+                    try list.prepend(vm.runtime_allocator, val);
+                    _ = vm.pop();
                 }
 
                 list.reverse_in_place();
@@ -365,6 +368,25 @@ pub const natives: []const Native = &.{
                 return .initMono(
                     try type_checker.nativeFunction(&.{ c(.String), c(.String) }, c(.Boolean)),
                     &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "read_file",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const path = args[0].asObj().asString();
+                const bytes = try std.Io.Dir.cwd().readFileAlloc(vm.io, path.chars, vm.gc_alloc, .unlimited);
+                const obj = try vm.runtime_allocator.copyOwnedString(bytes);
+                return value.wrapObj(obj);
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                return .initMono(
+                    try type_checker.nativeFunction(&.{c(.String)}, c(.String)),
+                    &.{.Required},
                 );
             }
         }.getDecl,

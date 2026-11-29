@@ -41,7 +41,7 @@ pub const Obj = struct {
 
     pub fn deinit(self: *@This(), gc_alloc: std.mem.Allocator) void {
         if (comptime constants.debug_log_gc) {
-            logDebug("0x{x} free type {s}", .{ @intFromPtr(self), self.getType() });
+            logging.log("0x{x} free type {s}", .{ @intFromPtr(self), self.getType() }, .{ .module = "Object", .color = .Green });
         }
 
         switch (self.type) {
