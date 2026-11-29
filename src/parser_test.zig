@@ -511,6 +511,56 @@ test "binary expression" {
             .input = "1 :: 2 :: []",
             .expected_expression = t.Binary(t.Int(1), .Cons, t.Binary(t.Int(2), .Cons, t.List(&.{}))),
         },
+        .{
+            .description = "should parse triple cons as right-nested",
+            .input = "1 :: 2 :: 3 :: []",
+            .expected_expression = t.Binary(t.Int(1), .Cons, t.Binary(t.Int(2), .Cons, t.Binary(t.Int(3), .Cons, t.List(&.{})))),
+        },
+        .{
+            .description = "arithmetic binds tighter than cons (left side)",
+            .input = "1 + 2 :: []",
+            .expected_expression = t.Binary(t.Binary(t.Int(1), .Plus, t.Int(2)), .Cons, t.List(&.{})),
+        },
+        .{
+            .description = "arithmetic binds tighter than cons (right side)",
+            .input = "1 :: 2 + 3 :: []",
+            .expected_expression = t.Binary(
+                t.Int(1),
+                .Cons,
+                t.Binary(t.Binary(t.Int(2), .Plus, t.Int(3)), .Cons, t.List(&.{})),
+            ),
+        },
+        .{
+            .description = "left-assoc operators on both sides of a right-assoc one",
+            .input = "1 - 2 :: 3 - 4 :: []",
+            .expected_expression = t.Binary(
+                t.Binary(t.Int(1), .Minus, t.Int(2)),
+                .Cons,
+                t.Binary(t.Binary(t.Int(3), .Minus, t.Int(4)), .Cons, t.List(&.{})),
+            ),
+        },
+        .{
+            .description = "cons binds tighter than equality",
+            .input = "1 :: [] == []",
+            .expected_expression = t.Binary(
+                t.Binary(t.Int(1), .Cons, t.List(&.{})),
+                .Eq,
+                t.List(&.{}),
+            ),
+        },
+        .{
+            .description = "cons binds tighter than and/or",
+            .input = "true :: [] == [] and false",
+            .expected_expression = t.Binary(
+                t.Binary(
+                    t.Binary(t.Bool(true), .Cons, t.List(&.{})),
+                    .Eq,
+                    t.List(&.{}),
+                ),
+                .And,
+                t.Bool(false),
+            ),
+        },
     };
 
     try test_utils.runTestsWithArena(

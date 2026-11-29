@@ -39,6 +39,11 @@ pub const Expression = struct {
         }
     }
 
+    pub fn toJson(self: *const Expression, arena: std.mem.Allocator, writer: *std.Io.Writer) !void {
+        const val = try self.toObj(arena);
+        try val.write(writer, 0, true);
+    }
+
     fn toObj(self: *const Expression, arena: std.mem.Allocator) std.mem.Allocator.Error!*const JsonValue {
         return try JsonValue.obj(arena, &.{
             .{ .key = "kind", .value = try JsonValue.create(arena, .{ .String = @tagName(self.data) }) },
@@ -145,11 +150,6 @@ pub const Expression = struct {
                 .{ .key = "right", .value = try JsonValue.create(arena, .{ .String = expr.right }) },
             }),
         };
-    }
-
-    pub fn toJson(self: *const Expression, arena: std.mem.Allocator, writer: *std.Io.Writer) !void {
-        const val = try self.toObj(arena);
-        try val.write(writer, 0, true);
     }
 };
 
@@ -282,9 +282,10 @@ const JsonValue = union(enum) {
     }
 
     fn write(self: JsonValue, writer: *std.Io.Writer, ident: usize, starts_new_line: bool) !void {
+        const offset = if (starts_new_line) ident else 0;
         switch (self) {
             .Obj => |val| {
-                try printWithIdent(writer, if (starts_new_line) ident else 0, "{{\n", .{});
+                try printWithIdent(writer, offset, "{{\n", .{});
                 for (val, 0..) |entry, i| {
                     try printWithIdent(writer, ident + 1, "\"{s}\": ", .{entry.key});
                     try entry.value.write(writer, ident + 1, false);
@@ -294,21 +295,21 @@ const JsonValue = union(enum) {
             },
             .Array => |val| {
                 if (val.len == 0) {
-                    try printWithIdent(writer, if (starts_new_line) ident else 0, "[]", .{});
+                    try printWithIdent(writer, offset, "[]", .{});
                     return;
                 }
-                try printWithIdent(writer, if (starts_new_line) ident else 0, "[\n", .{});
+                try printWithIdent(writer, offset, "[\n", .{});
                 for (val, 0..) |item, i| {
                     try item.write(writer, ident + 1, true);
                     if (i == val.len - 1) try writer.writeAll("\n") else try writer.writeAll(",\n");
                 }
                 try printWithIdent(writer, ident, "]", .{});
             },
-            .String => |val| try writer.print("\"{s}\"", .{val}),
-            .Int => |val| try writer.print("{d}", .{val}),
-            .Float => |val| try writer.print("{d}", .{val}),
-            .Bool => |val| try writer.print("{}", .{val}),
-            .Null => try writer.print("null", .{}),
+            .String => |val| try printWithIdent(writer, offset, "\"{s}\"", .{val}),
+            .Int => |val| try printWithIdent(writer, offset, "{d}", .{val}),
+            .Float => |val| try printWithIdent(writer, offset, "{d}", .{val}),
+            .Bool => |val| try printWithIdent(writer, offset, "{}", .{val}),
+            .Null => try printWithIdent(writer, offset, "null", .{}),
         }
     }
 

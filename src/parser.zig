@@ -40,6 +40,10 @@ pub const Parser = struct {
         return self.tokens[self.current];
     }
 
+    pub fn getCurrentType(self: *Parser) scanner.TokenType {
+        return self.tokens[self.current].type;
+    }
+
     fn log(self: *Parser, comptime fmt: []const u8, args: anytype) void {
         logging.log(fmt, args, .{
             .messageLevel = .Debug,
@@ -58,9 +62,9 @@ pub const Parser = struct {
     pub fn parseProgram(self: *Parser) !*const ast.Expression {
         var expressions: std.ArrayList(*const ast.Expression) = .empty;
 
-        while (self.getCurrent().type != .Eof) {
+        while (!self.check(.Eof)) {
             self.chopNewlines();
-            if (self.getCurrent().type == .Eof) break;
+            if (self.check(.Eof)) break;
             try expressions.append(self.ast_arena, try self.parseExpression());
         }
 
@@ -86,6 +90,13 @@ pub const Parser = struct {
         return self.parsePrecedence(.Lowest);
     }
 
+    fn shouldKeepParsing(self: *Parser, precedence: Precedence) bool {
+        const precedence_value = @backingInt(precedence);
+        const next_operator_value = getRulePrecedenceValue(self.getCurrentType());
+        // Cons is right-associative
+        return precedence_value < next_operator_value or (precedence_value == next_operator_value and precedence == .Cons);
+    }
+
     fn parsePrecedence(self: *Parser, precedence: Precedence) !*const ast.Expression {
         const prev_token_type = self.getPrevious().type;
         self.advance();
@@ -107,9 +118,9 @@ pub const Parser = struct {
                 }
             }
 
-            while (@backingInt(precedence) < getRulePrecedenceValue(self.getCurrent().type)) {
+            while (self.shouldKeepParsing(precedence)) {
                 self.advance();
-                if (self.getCurrent().type == .Eof) break;
+                if (self.check(.Eof)) break;
 
                 const t = self.getPrevious().type;
                 if (getRule(t).infix) |infixFn| {
@@ -186,11 +197,11 @@ pub const Parser = struct {
     }
 
     fn check(self: *Parser, token_type: scanner.TokenType) bool {
-        return self.getCurrent().type == token_type;
+        return self.getCurrentType() == token_type;
     }
 
     fn isLineEnd(self: *Parser) bool {
-        const token_type = self.getCurrent().type;
+        const token_type = self.getCurrentType();
         return token_type == .NewLine or token_type == .Eof;
     }
 
@@ -476,6 +487,7 @@ const Precedence = enum(u8) {
     LogicalOr,
     LogicalAnd,
     Equals,
+    Cons,
     BitwiseOr,
     BitwiseXor,
     BitwiseAnd,
@@ -539,7 +551,7 @@ fn getRule(token_type: scanner.TokenType) ParseRule {
         .Else => .{ .prefix = null, .infix = null, .precedence = null },
         .NewLine => .{ .prefix = null, .infix = null, .precedence = null },
         .Eof => .{ .prefix = null, .infix = null, .precedence = null },
-        .Cons => .{ .prefix = null, .infix = parseBinary, .precedence = .Product },
+        .Cons => .{ .prefix = null, .infix = parseBinary, .precedence = .Cons },
         .Dot => .{ .prefix = null, .infix = parseDot, .precedence = .Access },
     };
 }
