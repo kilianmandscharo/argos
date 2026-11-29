@@ -204,6 +204,16 @@ const Env = struct {
         return env;
     }
 
+    pub fn initAndSet(arena: std.mem.Allocator, outer: ?*Env, key: []const u8, val: Declaration) !*Env {
+        const env = try arena.create(Env);
+        env.* = .{
+            .outer = outer,
+            .store = .{},
+        };
+        try env.set(arena, key, val);
+        return env;
+    }
+
     pub fn get(self: *Env, key: []const u8) ?Declaration {
         if (self.store.get(key)) |val| return val;
         if (self.outer) |outer| return outer.get(key);
@@ -658,9 +668,59 @@ pub const TypeChecker = struct {
         }
     }
 
+    fn isDiscard(ident: []const u8) bool {
+        return std.mem.eql(u8, ident, "_");
+    }
+
+    fn inferMatch(self: *TypeChecker, env: *Env, match: *const ast.Match) !*const Type {
+        const target_t = try self.infer(env, match.target);
+        const result = try self.variable();
+        var found_catch_all = false;
+
+        for (match.arms) |*arm| {
+            switch (arm.pattern.data) {
+                .Identifier => |name| {
+                    found_catch_all = true;
+                    const inner_env = if (isDiscard(name)) env else try Env.initAndSet(self.scratch(), env, name, .initMonoEmpty(target_t));
+                    try self.unify(try self.infer(inner_env, arm.expression), result);
+                },
+                .Binary => |*binary| {
+                    switch (binary.operator) {
+                        .Cons => {
+                            try self.unify(target_t, try self.genericList());
+                            const inner_env = try Env.init(self.scratch(), env);
+                            if (!isDiscard(binary.left.data.Identifier)) {
+                                const fresh_var = try self.variable();
+                                try self.unify(fresh_var, target_t.prune().List);
+                                try inner_env.set(self.scratch(), binary.left.data.Identifier, .initMonoEmpty(fresh_var));
+                            }
+                            if (!isDiscard(binary.right.data.Identifier)) {
+                                const fresh_var = try self.variable();
+                                try self.unify(fresh_var, target_t.prune());
+                                try inner_env.set(self.scratch(), binary.right.data.Identifier, .initMonoEmpty(fresh_var));
+                            }
+                            const t = try self.infer(inner_env, arm.expression);
+                            try self.unify(t, result);
+                        },
+                        else => {
+                            try self.unify(target_t, try self.infer(env, arm.pattern));
+                            try self.unify(try self.infer(env, arm.expression), result);
+                        },
+                    }
+                },
+                else => {
+                    try self.unify(target_t, try self.infer(env, arm.pattern));
+                    try self.unify(try self.infer(env, arm.expression), result);
+                },
+            }
+        }
+
+        return result;
+    }
+
     fn inferType(self: *TypeChecker, env: *Env, expr: *const ast.Expression) !*const Type {
         return switch (expr.data) {
-            .Call => |call| return try self.inferCall(env, expr, &call),
+            .Call => |call| try self.inferCall(env, expr, &call),
             .Declaration => |declaration| {
                 if (declaration.right.data == .Function) {
                     const inner_env = try Env.init(self.scratch(), env);
@@ -823,47 +883,7 @@ pub const TypeChecker = struct {
                     else => return error.InvalidLeftSideInAccess,
                 }
             },
-            .Match => |match| {
-                const target_t = try self.infer(env, match.target);
-                const result = try self.variable();
-                for (match.arms) |arm| {
-                    switch (arm.pattern.data) {
-                        .Identifier => |name| {
-                            if (std.mem.eql(u8, name, "_")) {
-                                try self.unify(try self.infer(env, arm.expression), result);
-                                continue;
-                            }
-                            return error.NotSupported;
-                        },
-                        .Binary => |binary| {
-                            switch (binary.operator) {
-                                .Cons => {
-                                    try self.unify(target_t, try self.genericList());
-                                    const inner_env = try Env.init(self.scratch(), env);
-                                    if (!std.mem.eql(u8, binary.left.data.Identifier, "_")) {
-                                        const fresh_var = try self.variable();
-                                        try self.unify(fresh_var, target_t.prune().List);
-                                        try inner_env.set(self.scratch(), binary.left.data.Identifier, .initMonoEmpty(fresh_var));
-                                    }
-                                    if (!std.mem.eql(u8, binary.right.data.Identifier, "_")) {
-                                        const fresh_var = try self.variable();
-                                        try self.unify(fresh_var, target_t.prune());
-                                        try inner_env.set(self.scratch(), binary.right.data.Identifier, .initMonoEmpty(fresh_var));
-                                    }
-                                    const t = try self.infer(inner_env, arm.expression);
-                                    try self.unify(t, result);
-                                },
-                                else => return error.NotSupported,
-                            }
-                        },
-                        else => {
-                            try self.unify(target_t, try self.infer(env, arm.pattern));
-                            try self.unify(try self.infer(env, arm.expression), result);
-                        },
-                    }
-                }
-                return result;
-            },
+            .Match => |*match| try self.inferMatch(env, match),
             .If => |ifExpr| {
                 const result = try self.variable();
                 for (ifExpr.arms) |arm| {
@@ -877,9 +897,7 @@ pub const TypeChecker = struct {
                 }
                 return result;
             },
-            .Identifier => |name| {
-                return try self.instantiate(try self.mustResolveIdentifier(env, expr, name));
-            },
+            .Identifier => |name| try self.instantiate(try self.mustResolveIdentifier(env, expr, name)),
             .Function => |f| {
                 const inner_env = try Env.init(self.scratch(), env);
                 const result = try self.inferFunction(inner_env, &f);

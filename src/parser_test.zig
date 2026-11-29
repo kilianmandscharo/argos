@@ -89,8 +89,6 @@ fn expectTag(expected: anytype, actual: anytype) !void {
 }
 
 fn expectExpression(expected_expr: *const ast.Expression, actual_expr: *const ast.Expression) anyerror!void {
-    std.debug.print("{f} == {f}\n", .{ expected_expr, actual_expr });
-
     const expected = expected_expr.data;
     const actual = actual_expr.data;
 
@@ -507,6 +505,11 @@ test "binary expression" {
             .description = "should parse cons",
             .input = "1 :: []",
             .expected_expression = t.Binary(t.Int(1), .Cons, t.List(&.{})),
+        },
+        .{
+            .description = "should parse nested cons",
+            .input = "1 :: 2 :: []",
+            .expected_expression = t.Binary(t.Int(1), .Cons, t.Binary(t.Int(2), .Cons, t.List(&.{}))),
         },
     };
 

@@ -48,7 +48,7 @@ pub fn main(init: std.process.Init) !void {
         var stdout_buffer: [1024]u8 = undefined;
         var stdout_file_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
         const stdout_writer = &stdout_file_writer.interface;
-        try ast.printExpression(program, stdout_writer);
+        try program.toJson(arena.allocator(), stdout_writer);
         try stdout_writer.flush();
     }
 }

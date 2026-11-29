@@ -73,7 +73,7 @@ pub const TokenType = enum {
     }
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try writer.print("{s}", .{@tagName(self)});
+        try writer.print("{s}", .{self.toString()});
     }
 };
 

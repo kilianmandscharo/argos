@@ -327,6 +327,16 @@ test "type checker" {
             ,
             .expected = try listType(alloc, c(.Integer)),
         },
+        .{
+            .description = "match var",
+            .source =
+            \\match 1 with
+            \\| 1 -> "foo"
+            \\| 2 -> "bar"
+            \\| x -> "baz"
+            ,
+            .expected = c(.String),
+        },
     };
 
     const function_test_cases = [_]TypeCheckerTestCase{
@@ -629,8 +639,8 @@ test "type checker" {
     try test_utils.runTests(TypeCheckerTestCase, "evaluate binary checks", &binary_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate list checks", &list_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate if checks", &if_test_cases, runTypeCheckerTest);
-    try test_utils.runTests(TypeCheckerTestCase, "evaluate match checks", &match_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate function checks", &function_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate declaration checks", &declaration_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate record checks", &record_test_cases, runTypeCheckerTest);
+    try test_utils.runTests(TypeCheckerTestCase, "evaluate match checks", &match_test_cases, runTypeCheckerTest);
 }

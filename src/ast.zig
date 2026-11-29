@@ -18,11 +18,7 @@ pub const Expression = struct {
         return .{ .data = data, .span = span };
     }
 
-    // TODO: implement long and short printing for each expression
-    pub fn format(
-        self: @This(),
-        writer: *std.Io.Writer,
-    ) std.Io.Writer.Error!void {
+    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("{s}", .{@tagName(self.data)});
         switch (self.data) {
             .Declaration => |v| try writer.print(" \"{s}\"", .{v.left}),
@@ -41,6 +37,119 @@ pub const Expression = struct {
             .Access => |access| try writer.print(" of field {s}", .{access.right}),
             else => {},
         }
+    }
+
+    fn toObj(self: *const Expression, arena: std.mem.Allocator) std.mem.Allocator.Error!*const JsonValue {
+        return try JsonValue.obj(arena, &.{
+            .{ .key = "kind", .value = try JsonValue.create(arena, .{ .String = @tagName(self.data) }) },
+            .{ .key = "start", .value = try JsonValue.create(arena, .{ .Int = @intCast(self.span.start) }) },
+            .{ .key = "end", .value = try JsonValue.create(arena, .{ .Int = @intCast(self.span.end) }) },
+            .{ .key = "value", .value = try self.toValue(arena) },
+        });
+    }
+
+    fn toValue(self: *const Expression, arena: std.mem.Allocator) std.mem.Allocator.Error!*const JsonValue {
+        return switch (self.data) {
+            .String, .Identifier => |expr| try JsonValue.create(arena, .{ .String = expr }),
+            .Integer => |expr| try JsonValue.create(arena, .{ .Int = expr }),
+            .Float => |expr| try JsonValue.create(arena, .{ .Float = expr }),
+            .Boolean => |expr| try JsonValue.create(arena, .{ .Bool = expr }),
+            .Unit => try JsonValue.create(arena, .{ .String = "()" }),
+            .Declaration => |expr| try JsonValue.obj(arena, &.{
+                .{ .key = "name", .value = try JsonValue.create(arena, .{ .String = expr.left }) },
+                .{ .key = "expr", .value = try expr.right.toObj(arena) },
+            }),
+            .Grouping => |expr| {
+                var list = try arena.alloc(*const JsonValue, expr.len);
+                for (expr, 0..) |e, i| list[i] = try e.toObj(arena);
+                return try JsonValue.create(arena, .{ .Array = list });
+            },
+            .Unary => |expr| try JsonValue.obj(arena, &.{
+                .{ .key = "operator", .value = try JsonValue.create(arena, .{ .String = expr.operator.toString() }) },
+                .{ .key = "right", .value = try expr.right.toObj(arena) },
+            }),
+            .Binary => |expr| try JsonValue.obj(arena, &.{
+                .{ .key = "left", .value = try expr.left.toObj(arena) },
+                .{ .key = "operator", .value = try JsonValue.create(arena, .{ .String = expr.operator.toString() }) },
+                .{ .key = "right", .value = try expr.right.toObj(arena) },
+            }),
+            .Function => |expr| {
+                var params = try arena.alloc(*const JsonValue, expr.params.len);
+                for (expr.params, 0..) |param, i| {
+                    params[i] =
+                        switch (param) {
+                            .Required => try JsonValue.create(arena, .{ .String = param.Required }),
+                            .Default => |default| try JsonValue.obj(arena, &.{
+                                .{ .key = "name", .value = try JsonValue.create(arena, .{ .String = default.name }) },
+                                .{ .key = "default", .value = try default.value.toObj(arena) },
+                            }),
+                        };
+                }
+                return try JsonValue.obj(arena, &.{
+                    .{ .key = "name", .value = if (expr.name) |name| try JsonValue.create(arena, .{ .String = name }) else try JsonValue.create(arena, .{ .Null = {} }) },
+                    .{ .key = "params", .value = try JsonValue.create(arena, .{ .Array = params }) },
+                    .{ .key = "body", .value = try expr.body.toObj(arena) },
+                });
+            },
+            .Call => |expr| {
+                var args = try arena.alloc(*const JsonValue, expr.args.len);
+                for (expr.args, 0..) |arg, i| args[i] = try arg.toObj(arena);
+                return try JsonValue.obj(arena, &.{
+                    .{ .key = "function", .value = try expr.function.toObj(arena) },
+                    .{ .key = "args", .value = try JsonValue.create(arena, .{ .Array = args }) },
+                });
+            },
+            .List => |expr| {
+                var list = try arena.alloc(*const JsonValue, expr.len);
+                for (expr, 0..) |item, i| list[i] = try item.toObj(arena);
+                return try JsonValue.create(arena, .{ .Array = list });
+            },
+            .Record => |expr| {
+                var entries = try arena.alloc(*const JsonValue, expr.len);
+                for (expr, 0..) |entry, i| {
+                    entries[i] = try JsonValue.obj(arena, &.{
+                        .{ .key = "key", .value = try JsonValue.create(arena, .{ .String = entry.key }) },
+                        .{ .key = "value", .value = try entry.value.toObj(arena) },
+                    });
+                }
+                return try JsonValue.create(arena, .{ .Array = entries });
+            },
+            .Match => |expr| {
+                var arms = try arena.alloc(*const JsonValue, expr.arms.len);
+                for (expr.arms, 0..) |arm, i| {
+                    arms[i] = try JsonValue.obj(arena, &.{
+                        .{ .key = "pattern", .value = try arm.pattern.toObj(arena) },
+                        .{ .key = "expr", .value = try arm.expression.toObj(arena) },
+                    });
+                }
+                return try JsonValue.obj(arena, &.{
+                    .{ .key = "target", .value = try expr.target.toObj(arena) },
+                    .{ .key = "arms", .value = try JsonValue.create(arena, .{ .Array = arms }) },
+                });
+            },
+            .If => |expr| {
+                var arms = try arena.alloc(*const JsonValue, expr.arms.len);
+                for (expr.arms, 0..) |arm, i| {
+                    arms[i] = try JsonValue.obj(arena, &.{
+                        .{ .key = "condition", .value = try arm.condition.toObj(arena) },
+                        .{ .key = "then", .value = try arm.then.toObj(arena) },
+                    });
+                }
+                return try JsonValue.obj(arena, &.{
+                    .{ .key = "arms", .value = try JsonValue.create(arena, .{ .Array = arms }) },
+                    .{ .key = "else", .value = if (expr.alt) |alt| try alt.toObj(arena) else try JsonValue.create(arena, .{ .Null = {} }) },
+                });
+            },
+            .Access => |expr| try JsonValue.obj(arena, &.{
+                .{ .key = "left", .value = try expr.left.toObj(arena) },
+                .{ .key = "right", .value = try JsonValue.create(arena, .{ .String = expr.right }) },
+            }),
+        };
+    }
+
+    pub fn toJson(self: *const Expression, arena: std.mem.Allocator, writer: *std.Io.Writer) !void {
+        const val = try self.toObj(arena);
+        try val.write(writer, 0, true);
     }
 };
 
@@ -126,7 +235,7 @@ pub const Call = struct {
     args: []const *const Expression,
 };
 
-const Match = struct {
+pub const Match = struct {
     target: *const Expression,
     arms: []const MatchArm,
 };
@@ -146,114 +255,65 @@ pub const IfArm = struct {
     then: *const Expression,
 };
 
-fn printIndent(writer: *std.Io.Writer, level: usize) !void {
-    for (0..level * 2) |_| try writer.writeByte(' ');
-}
+const JsonValue = union(enum) {
+    const ObjEntry = struct {
+        key: []const u8,
+        value: *const JsonValue,
+    };
 
-pub fn printExpression(expr: *const Expression, writer: *std.Io.Writer) anyerror!void {
-    return printExpressionInner(expr, writer, 0);
-}
+    Obj: []const ObjEntry,
+    Array: []const *const JsonValue,
+    String: []const u8,
+    Int: i64,
+    Float: f64,
+    Bool: bool,
+    Null,
 
-fn printExpressionInner(expr: *const Expression, writer: *std.Io.Writer, level: usize) anyerror!void {
-    _ = expr;
-    _ = writer;
-    _ = level;
-    // switch (expr.data) {
-    //     .Identifier => |name| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("{s}", .{name});
-    //     },
-    //     .String => |s| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("\"{s}\"", .{s});
-    //     },
-    //     .Integer => |n| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("{d}", .{n});
-    //     },
-    //     .Float => |f| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("{d}", .{f});
-    //     },
-    //     .Boolean => |b| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("{}", .{b});
-    //     },
-    //     .Unit => {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("()", .{});
-    //     },
-    //     .Binary => |e| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("Binary:\n", .{});
-    //         try printIndent(writer, level + 1);
-    //         try writer.print("{s}", .{e.operator.toString()});
-    //         try printExpressionInner(e.left, writer, level + 1);
-    //         try printExpressionInner(e.right, writer, level + 1);
-    //     },
-    //     .Unary => |e| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("Unary:\n", .{});
-    //         try printIndent(writer, level + 1);
-    //         try writer.print("{s}", .{e.operator.toString()});
-    //         try printExpressionInner(e.right, writer, level + 1);
-    //     },
-    //     .Declaration => |e| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("Declare {s}:", .{e.left.data});
-    //         try printExpressionInner(e.right, writer, level + 1);
-    //     },
-    //     .Function => |e| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("Function", .{});
-    //         if (e.name) |token| {
-    //             try writer.print(" {s}:", .{token.data});
-    //         } else {
-    //             try writer.print(" <anonymous>:", .{});
-    //         }
-    //         if (e.params.len > 0) {
-    //             try writer.print("\n", .{});
-    //             try printIndent(writer, level + 1);
-    //         }
-    //         for (e.params) |param| {
-    //             switch (param) {
-    //                 .Required => |*name| {
-    //                     try writer.print("{s} ", .{name.data});
-    //                 },
-    //                 .Default => |*default| {
-    //                     try writer.print("{s}={f} ", .{ default.name.data, default.value });
-    //                 },
-    //             }
-    //         }
-    //         try printExpressionInner(e.body, writer, level + 1);
-    //     },
-    //     .Grouping => |e| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("Grouping:", .{});
-    //         for (e) |item| {
-    //             try printExpressionInner(item, writer, level + 1);
-    //         }
-    //     },
-    //     .Call => |e| {
-    //         try writer.print("\n", .{});
-    //         try printIndent(writer, level);
-    //         try writer.print("Call:", .{});
-    //         try printExpressionInner(e.function, writer, level + 1);
-    //         for (e.args) |arg| {
-    //             try printExpressionInner(arg, writer, level + 1);
-    //         }
-    //     },
-    //     .Record, .Access, .If, .List, .Match => {},
-    // }
-}
+    fn create(arena: std.mem.Allocator, data: JsonValue) std.mem.Allocator.Error!*const JsonValue {
+        const val = try arena.create(JsonValue);
+        val.* = data;
+        return val;
+    }
+
+    fn obj(arena: std.mem.Allocator, entries: []const ObjEntry) std.mem.Allocator.Error!*const JsonValue {
+        const val = try arena.create(JsonValue);
+        val.* = .{ .Obj = try arena.dupe(ObjEntry, entries) };
+        return val;
+    }
+
+    fn write(self: JsonValue, writer: *std.Io.Writer, ident: usize, starts_new_line: bool) !void {
+        switch (self) {
+            .Obj => |val| {
+                try printWithIdent(writer, if (starts_new_line) ident else 0, "{{\n", .{});
+                for (val, 0..) |entry, i| {
+                    try printWithIdent(writer, ident + 1, "\"{s}\": ", .{entry.key});
+                    try entry.value.write(writer, ident + 1, false);
+                    if (i == val.len - 1) try writer.writeAll("\n") else try writer.writeAll(",\n");
+                }
+                try printWithIdent(writer, ident, "}}", .{});
+            },
+            .Array => |val| {
+                if (val.len == 0) {
+                    try printWithIdent(writer, if (starts_new_line) ident else 0, "[]", .{});
+                    return;
+                }
+                try printWithIdent(writer, if (starts_new_line) ident else 0, "[\n", .{});
+                for (val, 0..) |item, i| {
+                    try item.write(writer, ident + 1, true);
+                    if (i == val.len - 1) try writer.writeAll("\n") else try writer.writeAll(",\n");
+                }
+                try printWithIdent(writer, ident, "]", .{});
+            },
+            .String => |val| try writer.print("\"{s}\"", .{val}),
+            .Int => |val| try writer.print("{d}", .{val}),
+            .Float => |val| try writer.print("{d}", .{val}),
+            .Bool => |val| try writer.print("{}", .{val}),
+            .Null => try writer.print("null", .{}),
+        }
+    }
+
+    fn printWithIdent(writer: *std.Io.Writer, ident: usize, comptime fmt: []const u8, args: anytype) !void {
+        for (0..ident * 2) |_| try writer.writeByte(' ');
+        try writer.print(fmt, args);
+    }
+};
