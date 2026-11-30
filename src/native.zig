@@ -245,6 +245,47 @@ pub const natives: []const Native = &.{
         }.getDecl,
     },
     .{
+        .name = "str",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const val = args[0];
+                const chars = try vm.gc_alloc.print("{f}", .{val});
+                const obj = try vm.runtime_allocator.copyOwnedString(chars);
+                return value.wrapObj(obj);
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const generic_var = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{generic_var.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(&.{generic_var}, c(.String)),
+                    &.{.Required},
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "str_trim",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const s = args[0].asObj().asString();
+                const chars = std.mem.trim(u8, s.chars, &std.ascii.whitespace);
+                const obj = try vm.runtime_allocator.copyString(chars);
+                return value.wrapObj(obj);
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                return .initMono(
+                    try type_checker.nativeFunction(&.{c(.String)}, c(.String)),
+                    &.{.Required},
+                );
+            }
+        }.getDecl,
+    },
+    .{
         .name = "str_split",
         .function = struct {
             fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {

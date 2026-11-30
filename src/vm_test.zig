@@ -631,6 +631,24 @@ test "record tests" {
 test "string tests" {
     const test_cases = [_]TestCase{
         .{
+            .description = "str",
+            .source =
+            \\assert(str(1) == "1")
+            \\assert(str(-1) == "-1")
+            \\assert(str(1.0) == "1.0")
+            \\assert(str(1.2) == "1.2")
+            \\assert(str(-1.2) == "-1.2")
+            \\assert(str(true) == "true")
+            \\assert(str(false) == "false")
+            \\assert(str(()) == "()")
+            \\assert(str("foo") == "foo")
+            \\assert(str((x) -> x) == "fn <anonymous>")
+            \\assert(str(print) == "fn <native>")
+            \\assert(str([1, 2, 3]) == "[1, 2, 3]")
+            \\assert(str({ a = 1, b = 2 }) == "record { 1, 2 }")
+            ,
+        },
+        .{
             .description = "slice",
             .source =
             \\a = "foofoo"
@@ -720,6 +738,14 @@ test "string tests" {
             \\assert(list_get(list, 1) == "def")
             \\assert(list_get(list, 2) == "ghi")
             \\assert(list_get(list, 3) == "")
+            ,
+        },
+        .{
+            .description = "trim",
+            .source =
+            \\s = "  abc  "
+            \\trimmed = str_trim(s)
+            \\assert(trimmed == "abc")
             ,
         },
     };

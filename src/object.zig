@@ -125,7 +125,7 @@ pub const ObjString = struct {
     hash: u64,
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try writer.print("\"{s}\"", .{self.chars});
+        try writer.print("{s}", .{self.chars});
     }
 };
 
@@ -153,7 +153,7 @@ pub const ObjNative = struct {
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
         _ = self;
-        try writer.print("<native fn>", .{});
+        try writer.print("fn <native>", .{});
     }
 };
 
@@ -165,7 +165,7 @@ pub const ObjClosure = struct {
     upvalues: []*ObjUpvalue,
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try self.function.format(writer);
+        try writer.print("closure {f}", .{self.function});
     }
 };
 
@@ -289,7 +289,14 @@ pub const ObjRecord = struct {
     fields: []value.Value,
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        _ = self;
-        try writer.print("<ListItem>", .{});
+        try writer.print("record {{ ", .{});
+        for (self.fields, 0..) |val, i| {
+            if (i == self.fields.len - 1) {
+                try writer.print("{f}", .{val});
+            } else {
+                try writer.print("{f}, ", .{val});
+            }
+        }
+        try writer.print(" }}", .{});
     }
 };

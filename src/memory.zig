@@ -194,8 +194,11 @@ pub const RuntimeAllocator = struct {
     pub fn copyOwnedString(self: *RuntimeAllocator, chars: []const u8) !*object.Obj {
         const hash = std.hash.Wyhash.hash(0, chars);
         const interned = self.vm.findString(chars, hash);
-        const obj = interned orelse try self.allocateString(chars, hash);
-        return obj;
+        if (interned) |s| {
+            self.allocator().free(chars);
+            return s;
+        }
+        return try self.allocateString(chars, hash);
     }
 
     pub fn collectGarbage(self: *RuntimeAllocator) !void {
