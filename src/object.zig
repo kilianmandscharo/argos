@@ -12,7 +12,7 @@ fn logDebug(comptime fmt: []const u8, args: anytype) void {
     });
 }
 
-pub const ObjType = enum { String, Function, NativeFn, Closure, Upvalue, List, ListItem, Record };
+pub const ObjType = enum { String, Function, NativeFn, Closure, Upvalue, List, ListItem, Record, Array, Table };
 
 pub const Obj = struct {
     type: ObjType,
@@ -36,6 +36,8 @@ pub const Obj = struct {
             .List => try self.asList().format(writer),
             .ListItem => try self.asList().format(writer),
             .Record => try self.asRecord().format(writer),
+            .Array => try self.asArray().format(writer),
+            .Table => try self.asTable().format(writer),
         }
     }
 
@@ -81,6 +83,16 @@ pub const Obj = struct {
                 gc_alloc.free(record_obj.fields);
                 gc_alloc.destroy(record_obj);
             },
+            .Array => {
+                const array_obj = self.asArray();
+                array_obj.data.deinit(gc_alloc);
+                gc_alloc.destroy(array_obj);
+            },
+            .Table => {
+                const table_obj = self.asTable();
+                table_obj.data.deinit(gc_alloc);
+                gc_alloc.destroy(table_obj);
+            },
         }
     }
 
@@ -113,6 +125,14 @@ pub const Obj = struct {
     }
 
     pub inline fn asRecord(self: *@This()) *ObjRecord {
+        return @alignCast(@fieldParentPtr("obj", self));
+    }
+
+    pub inline fn asArray(self: *@This()) *ObjArray {
+        return @alignCast(@fieldParentPtr("obj", self));
+    }
+
+    pub inline fn asTable(self: *@This()) *ObjTable {
         return @alignCast(@fieldParentPtr("obj", self));
     }
 };
@@ -298,5 +318,70 @@ pub const ObjRecord = struct {
             }
         }
         try writer.print(" }}", .{});
+    }
+};
+
+pub const ObjArray = struct {
+    pub const KIND = ObjType.Array;
+
+    obj: Obj = undefined,
+    data: std.ArrayList(value.Value),
+
+    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("[[", .{});
+        for (self.data.items, 0..) |val, i| {
+            if (i == self.data.items.len - 1) {
+                try writer.print("{f}", .{val});
+            } else {
+                try writer.print("{f}, ", .{val});
+            }
+        }
+        try writer.print(" ]]", .{});
+    }
+};
+
+const ValueContext = struct {
+    pub fn hash(_: ValueContext, val: value.Value) u64 {
+        return switch (val) {
+            .Int => |int| std.hash.Wyhash.hash(0, std.mem.asBytes(&int)),
+            .Obj => |obj| {
+                const addr: usize = @intFromPtr(obj);
+                return std.hash.Wyhash.hash(0, std.mem.asBytes(&addr));
+            },
+            else => @panic("invalid table key"),
+        };
+    }
+
+    pub fn eql(_: ValueContext, a: value.Value, b: value.Value) bool {
+        if (a == .Int and b == .Int) return a.Int == b.Int;
+        if (a == .Obj and b == .Obj) return a.Obj == b.Obj;
+        @panic("invalid table key");
+    }
+};
+
+pub const ObjTable = struct {
+    pub const KIND = ObjType.Table;
+
+    obj: Obj = undefined,
+    data: std.HashMapUnmanaged(value.Value, value.Value, ValueContext, 80),
+
+    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        _ = self;
+
+        try writer.print("table", .{});
+
+        // TODO: why does printing fail?
+
+        // try writer.print("{{{{", .{});
+        // var it = self.data.iterator();
+        // var i: usize = 0;
+        // while (it.next()) |entry| : (i += 1) {
+        //     if (i == self.data.size - 1) {
+        //         try writer.print("{f} = {f}", .{ entry.key_ptr.*, entry.value_ptr.* });
+        //     } else {
+        //         try writer.print("{f} = {f}, ", .{ entry.key_ptr.*, entry.value_ptr.* });
+        //     }
+        // }
+        // try writer.print(" }}}}", .{});
     }
 };

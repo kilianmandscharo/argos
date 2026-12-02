@@ -39,6 +39,13 @@ fn expectType(expected_t: *const hm.Type, actual_t: *const hm.Type) !void {
         .List => |l| {
             try expectType(l, actual.List);
         },
+        .Array => |a| {
+            try expectType(a, actual.Array);
+        },
+        .Table => |t| {
+            try expectType(t.key, actual.Table.key);
+            try expectType(t.value, actual.Table.value);
+        },
     }
 }
 

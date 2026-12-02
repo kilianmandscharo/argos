@@ -22,6 +22,8 @@ pub const Type = union(enum) {
     Func: *Func,
     List: *const Type,
     Record: []const RecordEntry,
+    Array: *const Type,
+    Table: *Table,
 
     pub fn prune(self: *const Type) *const Type {
         switch (self.*) {
@@ -48,6 +50,11 @@ pub const Type = union(enum) {
             },
             .Ord => switch (self.*) {
                 .Const => |c| c == .Integer or c == .Float or c == .String,
+                else => false,
+            },
+            .Hash => switch (self.*) {
+                .Const => |c| c == .Integer or c == .String,
+                .Record => true,
                 else => false,
             },
         };
@@ -88,6 +95,16 @@ pub const Type = union(enum) {
                 for (r) |e| try writer.print("{s}: {f} ", .{ e.key, e.value });
                 try writer.print("}}", .{});
             },
+            .Array => |a| {
+                try writer.print("[[", .{});
+                try a.format(writer);
+                try writer.print("]]", .{});
+            },
+            .Table => |t| {
+                try writer.print("{{{{", .{});
+                try writer.print("{f}: {f}", .{ t.key, t.value });
+                try writer.print("}}}}", .{});
+            },
             .Func => |f| {
                 try writer.print("(", .{});
                 for (f.from, 0..) |param, i| {
@@ -113,6 +130,11 @@ pub const Func = struct {
     resolved: std.ArrayList(*const Type) = .empty,
 };
 
+pub const Table = struct {
+    key: *const Type,
+    value: *const Type,
+};
+
 const Const = enum {
     Unit,
     String,
@@ -121,7 +143,7 @@ const Const = enum {
     Boolean,
 };
 
-pub const Class = enum { Plus, Num, Ord };
+pub const Class = enum { Plus, Num, Ord, Hash };
 
 pub const Var = struct {
     id: u32,
@@ -308,12 +330,29 @@ pub const TypeChecker = struct {
         return try self.createType(.{ .Var = v });
     }
 
+    pub fn variableWithConstraints(self: *TypeChecker, constraints: []const Class) !*const Type {
+        const v = try self.newVar();
+        v.classes = .initMany(constraints);
+        return try self.createType(.{ .Var = v });
+    }
+
     pub fn record(self: *TypeChecker, entries: []const RecordEntry) !*const Type {
         return try self.createType(.{ .Record = entries });
     }
 
     pub fn list(self: *TypeChecker, t: *const Type) !*const Type {
         return try self.createType(.{ .List = t });
+    }
+
+    pub fn array(self: *TypeChecker, t: *const Type) !*const Type {
+        return try self.createType(.{ .Array = t });
+    }
+
+    pub fn table(self: *TypeChecker, key: *const Type, value: *const Type) !*const Type {
+        var tbl = try self.compiler_arena.create(Table);
+        tbl.key = key;
+        tbl.value = value;
+        return try self.createType(.{ .Table = tbl });
     }
 
     pub fn genericList(self: *TypeChecker) !*const Type {
@@ -355,6 +394,12 @@ pub const TypeChecker = struct {
             },
             .List => |l| {
                 return try self.list(try self.copy(freshVars, l));
+            },
+            .Array => |a| {
+                return try self.array(try self.copy(freshVars, a));
+            },
+            .Table => |tbl| {
+                return try self.table(try self.copy(freshVars, tbl.key), try self.copy(freshVars, tbl.value));
             },
             .Func => |f| {
                 var from: std.ArrayList(*const Type) = .empty;
@@ -406,9 +451,7 @@ pub const TypeChecker = struct {
 
     fn freeVars(self: *TypeChecker, out: *VarSet, t: *const Type) !void {
         switch (t.prune().*) {
-            .Var => |v| {
-                try out.put(self.scratch(), v, {});
-            },
+            .Var => |v| try out.put(self.scratch(), v, {}),
             .Func => |f| {
                 for (f.from) |param| {
                     try self.freeVars(out, param);
@@ -416,8 +459,11 @@ pub const TypeChecker = struct {
                 try self.freeVars(out, f.to);
             },
             .List => |l| try self.freeVars(out, l),
-            .Record => |r| {
-                for (r) |entry| try self.freeVars(out, entry.value);
+            .Record => |r| for (r) |entry| try self.freeVars(out, entry.value),
+            .Array => |a| try self.freeVars(out, a),
+            .Table => |tbl| {
+                try self.freeVars(out, tbl.key);
+                try self.freeVars(out, tbl.value);
             },
             .Const => {},
         }
@@ -518,6 +564,11 @@ pub const TypeChecker = struct {
             try self.unify(a.Func.to, b.Func.to);
         } else if (a.* == .List and b.* == .List) {
             try self.unify(a.List, b.List);
+        } else if (a.* == .Array and b.* == .Array) {
+            try self.unify(a.Array, b.Array);
+        } else if (a.* == .Table and b.* == .Table) {
+            try self.unify(a.Table.key, b.Table.key);
+            try self.unify(a.Table.value, b.Table.value);
         } else if (a.* == .Record and b.* == .Record) {
             if (a.Record.len != b.Record.len) return error.LengthMismatch;
             for (a.Record, 0..) |entry, i| {

@@ -146,6 +146,18 @@ pub const RuntimeAllocator = struct {
         return &record.obj;
     }
 
+    pub fn allocateArray(self: *RuntimeAllocator) !*object.Obj {
+        const array = try self.allocateObject(object.ObjArray);
+        array.data = .empty;
+        return &array.obj;
+    }
+
+    pub fn allocateTable(self: *RuntimeAllocator) !*object.Obj {
+        const table = try self.allocateObject(object.ObjTable);
+        table.data = .empty;
+        return &table.obj;
+    }
+
     pub fn allocateUpvalue(self: *RuntimeAllocator, local: *value.Value) !*object.ObjUpvalue {
         const upvalue = try self.allocateObject(object.ObjUpvalue);
         upvalue.location = local;
@@ -292,6 +304,16 @@ pub const RuntimeAllocator = struct {
             .ListItem => {
                 const item = obj.asListItem();
                 try self.markValue(item.value);
+            },
+            .Array => {
+                for (obj.asArray().data.items) |item| try self.markValue(item);
+            },
+            .Table => {
+                var it = obj.asTable().data.iterator();
+                while (it.next()) |entry| {
+                    try self.markValue(entry.key_ptr.*);
+                    try self.markValue(entry.value_ptr.*);
+                }
             },
             .String, .NativeFn => {},
         }

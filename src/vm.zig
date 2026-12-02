@@ -685,7 +685,7 @@ pub const VirtualMachine = struct {
             .Obj => |obj| {
                 if (obj == b.asObj()) return true;
                 switch (obj.type) {
-                    .String, .Function, .NativeFn, .Closure, .Upvalue => return false,
+                    .String, .Function, .NativeFn, .Closure, .Upvalue, .Array, .Table => return false,
                     .List => {
                         var it_a = obj.asList().iterator();
                         var it_b = b.asObj().asList().iterator();

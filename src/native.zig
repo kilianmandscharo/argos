@@ -432,4 +432,83 @@ pub const natives: []const Native = &.{
             }
         }.getDecl,
     },
+    .{
+        .name = "table_init",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = args;
+                const obj = try vm.runtime_allocator.allocateTable();
+                return value.wrapObj(obj);
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const generic_key = try type_checker.variableWithConstraints(&.{.Hash});
+                const generic_value = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ generic_key.Var, generic_value.Var });
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{},
+                        try type_checker.table(generic_key, generic_value),
+                    ),
+                    &.{},
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "table_get",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = vm;
+                const table = args[0].asObj().asTable();
+                const key = args[1];
+                // TODO: change when we have option types
+                return table.data.get(key).?;
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const generic_key = try type_checker.variableWithConstraints(&.{.Hash});
+                const generic_value = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ generic_key.Var, generic_value.Var });
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{ try type_checker.table(generic_key, generic_value), generic_key },
+                        generic_value,
+                    ),
+                    &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "table_set",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const table = args[0].asObj().asTable();
+                const key = args[1];
+                const val = args[2];
+                try table.data.put(vm.gc_alloc, key, val);
+                return value.valueUnit();
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const generic_key = try type_checker.variableWithConstraints(&.{.Hash});
+                const generic_value = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ generic_key.Var, generic_value.Var });
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{ try type_checker.table(generic_key, generic_value), generic_key, generic_value },
+                        c(.Unit),
+                    ),
+                    &.{ .Required, .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
 };

@@ -1011,3 +1011,18 @@ test "list tests" {
 
     try test_utils.runTests(TestCase, "evaluate function tests", &test_cases, run);
 }
+
+test "table tests" {
+    const test_cases = [_]TestCase{
+        .{
+            .description = "init, set and get",
+            .source =
+            \\t = table_init()
+            \\table_set(t, "foo", 1)
+            \\assert(table_get(t, "foo") == 1)
+            ,
+        },
+    };
+
+    try test_utils.runTests(TestCase, "evaluate table tests", &test_cases, run);
+}
