@@ -1026,3 +1026,24 @@ test "table tests" {
 
     try test_utils.runTests(TestCase, "evaluate table tests", &test_cases, run);
 }
+
+test "array tests" {
+    const test_cases = [_]TestCase{
+        .{
+            .description = "init, set, append and get",
+            .source =
+            \\a = array_init()
+            \\array_append(a, 1)
+            \\array_append(a, 8)
+            \\array_append(a, 7)
+            \\assert(array_get(a, 0) == 1)
+            \\assert(array_get(a, 1) == 8)
+            \\assert(array_get(a, 2) == 7)
+            \\array_set(a, 0, 123)
+            \\assert(array_get(a, 0) == 123)
+            ,
+        },
+    };
+
+    try test_utils.runTests(TestCase, "evaluate array tests", &test_cases, run);
+}

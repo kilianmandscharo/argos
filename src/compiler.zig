@@ -568,7 +568,17 @@ pub const Compiler = struct {
                 try self.compileIdentifier(name);
             },
             .String => |string| {
-                try self.emitConstant(value.wrapObj(try self.runtime_allocator.copyString(string)));
+                var buf: std.Io.Writer.Allocating = .init(self.scratch());
+                var i: usize = 0;
+                while (i < string.len) : (i += 1) {
+                    if (i < string.len - 1 and string[i] == '\\' and string[i + 1] == 'n') {
+                        try buf.writer.writeByte('\n');
+                        i += 1;
+                    } else {
+                        try buf.writer.writeByte(string[i]);
+                    }
+                }
+                try self.emitConstant(value.wrapObj(try self.runtime_allocator.copyString(buf.written())));
             },
             .Integer => |integer| {
                 try self.emitConstant(value.wrapInt(integer));

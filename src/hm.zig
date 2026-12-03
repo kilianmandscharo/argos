@@ -337,7 +337,8 @@ pub const TypeChecker = struct {
     }
 
     pub fn record(self: *TypeChecker, entries: []const RecordEntry) !*const Type {
-        return try self.createType(.{ .Record = entries });
+        const owned_entries = try self.compiler_arena.dupe(RecordEntry, entries);
+        return try self.createType(.{ .Record = owned_entries });
     }
 
     pub fn list(self: *TypeChecker, t: *const Type) !*const Type {
@@ -769,10 +770,19 @@ pub const TypeChecker = struct {
         return result;
     }
 
+    fn shouldGeneralize(expr: *const ast.Expression) bool {
+        return switch (expr.data) {
+            .List, .Record, .Function => true,
+            else => false,
+        };
+    }
+
     fn inferType(self: *TypeChecker, env: *Env, expr: *const ast.Expression) !*const Type {
         return switch (expr.data) {
             .Call => |call| try self.inferCall(env, expr, &call),
             .Declaration => |declaration| {
+                const should_generalize = shouldGeneralize(declaration.right);
+
                 if (declaration.right.data == .Function) {
                     const inner_env = try Env.init(self.scratch(), env);
                     try inner_env.set(self.scratch(), declaration.left, .initMonoEmpty(try self.variable())); // for recursive calls
@@ -780,13 +790,13 @@ pub const TypeChecker = struct {
                     const result = try self.inferFunction(inner_env, &declaration.right.data.Function);
                     try self.type_map.put(self.compiler_arena, declaration.right, result.t);
 
-                    const scheme = try self.generalize(env, result.t);
+                    const scheme: Scheme = if (should_generalize) try self.generalize(env, result.t) else .{ .Mono = result.t };
                     if (scheme == .Poly) result.t.Func.is_generic = true;
 
                     try env.set(self.scratch(), declaration.left, .{ .scheme = scheme, .param_types = result.params });
                 } else {
                     const t = try self.infer(env, declaration.right);
-                    const scheme = try self.generalize(env, t);
+                    const scheme: Scheme = if (should_generalize) try self.generalize(env, t) else .{ .Mono = t };
                     try env.set(self.scratch(), declaration.left, .fromScheme(scheme));
                 }
                 return c(.Unit);

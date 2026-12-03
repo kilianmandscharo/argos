@@ -251,6 +251,15 @@ test "type checker" {
         .{ .description = "list integer", .source = "[1, 2]", .expected = try listType(alloc, c(.Integer)) },
         .{ .description = "list cons integer", .source = "1 :: []", .expected = try listType(alloc, c(.Integer)) },
         .{ .description = "list cons invalid", .source = "1 :: [1.2]", .expect_error = error.CantUnify },
+        .{
+            .description = "list cons invalid with decl",
+            .source =
+            \\a = []
+            \\b = 1 :: a
+            \\c = "foo" :: b
+            ,
+            .expect_error = error.CantUnify,
+        },
     };
 
     const if_test_cases = [_]TypeCheckerTestCase{
@@ -642,6 +651,93 @@ test "type checker" {
         },
     };
 
+    const table_test_cases = [_]TypeCheckerTestCase{
+        .{
+            .description = "table",
+            .source =
+            \\t1 = table_init()
+            \\table_set(t1, "foo", 1)
+            \\
+            \\t2 = table_init()
+            \\table_set(t2, 123, 1)
+            \\
+            \\table_get(t1, "foo") + table_get(t2, 123)
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "invalid key",
+            .source =
+            \\t = table_init()
+            \\table_set(t, 1.5, "foo")
+            ,
+            .expect_error = error.MissingInstance,
+        },
+        .{
+            .description = "invalid key type in set",
+            .source =
+            \\t = table_init()
+            \\table_set(t, "foo", "bar")
+            \\table_set(t, 5, "baz")
+            ,
+            .expect_error = error.CantUnify,
+        },
+        .{
+            .description = "invalid value type in set",
+            .source =
+            \\t = table_init()
+            \\table_set(t, "foo", "bar")
+            \\table_set(t, "baz", 5)
+            ,
+            .expect_error = error.CantUnify,
+        },
+    };
+
+    const array_test_cases = [_]TypeCheckerTestCase{
+        .{
+            .description = "array get",
+            .source =
+            \\a = array_init()
+            \\array_append(a, 1)
+            \\array_get(a, 0)
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "polymorphic use",
+            .source =
+            \\a = array_init()
+            \\array_append(a, 1)
+            \\array_get(a, 0)
+            \\array_set(a, 0, 2)
+            \\
+            \\b = array_init()
+            \\array_append(b, "foo")
+            \\array_get(b, 0)
+            \\array_set(b, 0, "bar")
+            ,
+            .expected = c(.Unit),
+        },
+        .{
+            .description = "array set",
+            .source =
+            \\a = array_init()
+            \\array_append(a, 1)
+            \\array_set(a, 0, 2)
+            ,
+            .expected = c(.Unit),
+        },
+        .{
+            .description = "invalid type",
+            .source =
+            \\a = array_init()
+            \\array_append(a, 1)
+            \\array_append(a, "foo")
+            ,
+            .expect_error = error.CantUnify,
+        },
+    };
+
     try test_utils.runTests(TypeCheckerTestCase, "evaluate unary checks", &unary_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate binary checks", &binary_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate list checks", &list_test_cases, runTypeCheckerTest);
@@ -650,4 +746,6 @@ test "type checker" {
     try test_utils.runTests(TypeCheckerTestCase, "evaluate declaration checks", &declaration_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate record checks", &record_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate match checks", &match_test_cases, runTypeCheckerTest);
+    try test_utils.runTests(TypeCheckerTestCase, "evaluate table checks", &table_test_cases, runTypeCheckerTest);
+    try test_utils.runTests(TypeCheckerTestCase, "evaluate array checks", &array_test_cases, runTypeCheckerTest);
 }

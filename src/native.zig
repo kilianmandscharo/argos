@@ -67,6 +67,32 @@ pub const raw_natives: []const NativeRaw = &.{
             }
         }.getDecl,
     },
+    .{
+        .name = "list_each",
+        .function =
+        \\list_each = (list, fn) -> 
+        \\    (match list with
+        \\    | [] -> ()
+        \\    | h :: t -> (
+        \\        fn(h)
+        \\        list_each(t, fn)
+        \\    ))
+        ,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const generic_in = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{generic_in.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{ try type_checker.list(generic_in), try type_checker.function(&.{generic_in}, c(.Unit)) },
+                        c(.Unit),
+                    ),
+                    &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
 };
 
 pub const natives: []const Native = &.{
@@ -443,15 +469,12 @@ pub const natives: []const Native = &.{
         }.native,
         .getDecl = struct {
             fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
-                const generic_key = try type_checker.variableWithConstraints(&.{.Hash});
-                const generic_value = try type_checker.variable();
-                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ generic_key.Var, generic_value.Var });
+                const key = try type_checker.variableWithConstraints(&.{.Hash});
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ key.Var, val.Var });
                 return .initPoly(
                     vars,
-                    try type_checker.nativeFunction(
-                        &.{},
-                        try type_checker.table(generic_key, generic_value),
-                    ),
+                    try type_checker.nativeFunction(&.{}, try type_checker.table(key, val)),
                     &.{},
                 );
             }
@@ -470,14 +493,40 @@ pub const natives: []const Native = &.{
         }.native,
         .getDecl = struct {
             fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
-                const generic_key = try type_checker.variableWithConstraints(&.{.Hash});
-                const generic_value = try type_checker.variable();
-                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ generic_key.Var, generic_value.Var });
+                const key = try type_checker.variableWithConstraints(&.{.Hash});
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ key.Var, val.Var });
                 return .initPoly(
                     vars,
                     try type_checker.nativeFunction(
-                        &.{ try type_checker.table(generic_key, generic_value), generic_key },
-                        generic_value,
+                        &.{ try type_checker.table(key, val), key },
+                        val,
+                    ),
+                    &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "table_has",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = vm;
+                const table = args[0].asObj().asTable();
+                const key = args[1];
+                return value.wrapBool(table.data.contains(key));
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const key = try type_checker.variableWithConstraints(&.{.Hash});
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ key.Var, val.Var });
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{ try type_checker.table(key, val), key },
+                        c(.Boolean),
                     ),
                     &.{ .Required, .Required },
                 );
@@ -497,16 +546,162 @@ pub const natives: []const Native = &.{
         }.native,
         .getDecl = struct {
             fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
-                const generic_key = try type_checker.variableWithConstraints(&.{.Hash});
-                const generic_value = try type_checker.variable();
-                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ generic_key.Var, generic_value.Var });
+                const key = try type_checker.variableWithConstraints(&.{.Hash});
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{ key.Var, val.Var });
                 return .initPoly(
                     vars,
                     try type_checker.nativeFunction(
-                        &.{ try type_checker.table(generic_key, generic_value), generic_key, generic_value },
+                        &.{ try type_checker.table(key, val), key, val },
                         c(.Unit),
                     ),
                     &.{ .Required, .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "table_to_array",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const table = args[0].asObj().asTable();
+
+                const obj = try vm.runtime_allocator.allocateArray();
+                const obj_array = obj.asArray();
+                vm.push(value.wrapObj(obj));
+
+                var it = table.data.iterator();
+                while (it.next()) |entry| {
+                    const fields = try vm.gc_alloc.alloc(value.Value, 2);
+                    fields[0] = entry.key_ptr.*;
+                    fields[1] = entry.value_ptr.*;
+                    const record = try vm.runtime_allocator.allocateRecord(fields);
+                    try obj_array.data.append(vm.gc_alloc, value.wrapObj(record));
+                }
+
+                return vm.pop();
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const generic_key = try type_checker.variableWithConstraints(&.{.Hash});
+                const generic_value = try type_checker.variable();
+                return .initMono(
+                    try type_checker.nativeFunction(
+                        &.{try type_checker.table(generic_key, generic_value)},
+                        try type_checker.record(&.{
+                            .{
+                                .key = "key",
+                                .value = generic_key,
+                            },
+                            .{
+                                .key = "value",
+                                .value = generic_value,
+                            },
+                        }),
+                    ),
+                    &.{.Required},
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "array_init",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = args;
+                const obj = try vm.runtime_allocator.allocateArray();
+                return value.wrapObj(obj);
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{val.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{},
+                        try type_checker.array(val),
+                    ),
+                    &.{},
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "array_get",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = vm;
+                const array = args[0].asObj().asArray();
+                const index = args[1].Int;
+                return array.data.items[@intCast(index)];
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{val.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{ try type_checker.array(val), c(.Integer) },
+                        val,
+                    ),
+                    &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "array_set",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = vm;
+                const array = args[0].asObj().asArray();
+                const index = args[1].Int;
+                const val = args[2];
+                array.data.items[@intCast(index)] = val;
+                return value.valueUnit();
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{val.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{ try type_checker.array(val), c(.Integer), val },
+                        c(.Unit),
+                    ),
+                    &.{ .Required, .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "array_append",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const array = args[0].asObj().asArray();
+                const val = args[1];
+                try array.data.append(vm.gc_alloc, val);
+                return value.valueUnit();
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{val.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{ try type_checker.array(val), val },
+                        c(.Unit),
+                    ),
+                    &.{ .Required, .Required },
                 );
             }
         }.getDecl,
