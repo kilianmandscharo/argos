@@ -159,6 +159,7 @@ pub const VirtualMachine = struct {
     open_upvalues: ?*object.ObjUpvalue,
     runtime_allocator: *memory.RuntimeAllocator,
     gc_alloc: std.mem.Allocator,
+    rand: std.Random.DefaultPrng,
 
     pub fn init(
         io: std.Io,
@@ -179,6 +180,10 @@ pub const VirtualMachine = struct {
             .open_upvalues = null,
             .runtime_allocator = runtime_allocator,
             .gc_alloc = gc_alloc,
+            .rand = prng: {
+                const now: std.Io.Timestamp = .now(io, .real);
+                break :prng .init(@intCast(now.toNanoseconds()));
+            },
         };
     }
 

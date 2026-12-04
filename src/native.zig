@@ -21,6 +21,27 @@ const c = hm.TypeChecker.c;
 
 pub const raw_natives: []const NativeRaw = &.{
     .{
+        .name = "loop",
+        .function =
+        \\loop = (n, fn, index = 0) ->
+        \\    (if n <= 0 then () else (
+        \\        fn(index)
+        \\        loop(n - 1, fn, index + 1)
+        \\    ))
+        ,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                return .initMono(
+                    try type_checker.nativeFunction(
+                        &.{ c(.Integer), try type_checker.function(&.{c(.Integer)}, c(.Unit)) },
+                        c(.Unit),
+                    ),
+                    &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
         .name = "list_map",
         .function =
         \\list_map = (list, fn, acc = []) -> 
@@ -93,6 +114,59 @@ pub const raw_natives: []const NativeRaw = &.{
             }
         }.getDecl,
     },
+    .{
+        .name = "array_sort",
+        .function =
+        \\array_sort = (array, less_than) -> (
+        \\    swap = (a, x, y) -> (
+        \\        tmp = array_get(a, x)
+        \\        array_set(a, x, array_get(a, y))
+        \\        array_set(a, y, tmp)
+        \\    )
+        \\
+        \\    qsort = (a, start, end) -> (
+        \\        if start < end then (
+        \\            swap(a, start, (start + end) / 2)
+        \\            left = array_get(a, start)
+        \\
+        \\            pivot = (index, stop, last) -> (
+        \\                if index > stop then last
+        \\                elif less_than(array_get(a, index), left) then (
+        \\                    swap(a, last + 1, index)
+        \\                    pivot(index + 1, stop, last + 1)
+        \\                )
+        \\                else pivot(index + 1, stop, last)
+        \\            )
+        \\
+        \\            pivot_index = pivot(start + 1, end, start)
+        \\            swap(a, start, pivot_index)
+        \\
+        \\            qsort(a, start, pivot_index - 1)
+        \\            qsort(a, pivot_index + 1, end)
+        \\        )
+        \\    )
+        \\
+        \\    qsort(array, 0, array_len(array) - 1)
+        \\)
+        ,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{val.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{
+                            try type_checker.array(val),
+                            try type_checker.function(&.{ val, val }, c(.Boolean)),
+                        },
+                        c(.Unit),
+                    ),
+                    &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
 };
 
 pub const natives: []const Native = &.{
@@ -152,6 +226,25 @@ pub const natives: []const Native = &.{
                 return .initMono(
                     try type_checker.nativeFunction(&.{c(.Boolean)}, c(.Unit)),
                     &.{.Required},
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "random_int",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const lower = args[0].Int;
+                const upper = args[1].Int;
+                const val = vm.rand.random().intRangeAtMost(i64, lower, upper);
+                return value.wrapInt(val);
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                return .initMono(
+                    try type_checker.nativeFunction(&.{ c(.Integer), c(.Integer) }, c(.Integer)),
+                    &.{ .Required, .Required },
                 );
             }
         }.getDecl,
@@ -625,6 +718,30 @@ pub const natives: []const Native = &.{
                         try type_checker.array(val),
                     ),
                     &.{},
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "array_len",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = vm;
+                const array = args[0].asObj().asArray();
+                return value.wrapInt(@intCast(array.data.items.len));
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{val.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{try type_checker.array(val)},
+                        c(.Integer),
+                    ),
+                    &.{.Required},
                 );
             }
         }.getDecl,

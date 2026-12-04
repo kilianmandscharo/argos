@@ -328,7 +328,7 @@ pub const ObjArray = struct {
     data: std.ArrayList(value.Value),
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try writer.print("[[", .{});
+        try writer.print("[[ ", .{});
         for (self.data.items, 0..) |val, i| {
             if (i == self.data.items.len - 1) {
                 try writer.print("{f}", .{val});
