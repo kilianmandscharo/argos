@@ -115,6 +115,7 @@ pub const raw_natives: []const NativeRaw = &.{
         }.getDecl,
     },
     .{
+        // TODO: very inefficient version of qsort
         .name = "array_sort",
         .function =
         \\array_sort = (array, less_than) -> (
@@ -174,9 +175,7 @@ pub const natives: []const Native = &.{
             fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
                 _ = args;
                 const now = std.Io.Timestamp.now(vm.io, .real);
-                const time: f64 = @floatFromInt(std.Io.Timestamp.toMilliseconds(now));
-                const ms_per_s: f64 = @floatFromInt(std.time.ms_per_s);
-                return value.wrapFloat(@divExact(time, ms_per_s));
+                return value.wrapInt(now.toMilliseconds());
             }
         }.native,
         .getDecl = struct {
@@ -260,6 +259,25 @@ pub const natives: []const Native = &.{
             fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
                 return .initMono(
                     try type_checker.nativeFunction(&.{c(.Float)}, c(.Integer)),
+                    &.{.Required},
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "int_from_string",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                _ = vm;
+                const chars = args[0].asObj().asString().chars;
+                const val = try std.fmt.parseInt(i64, chars, 10);
+                return value.wrapInt(val);
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                return .initMono(
+                    try type_checker.nativeFunction(&.{c(.String)}, c(.Integer)),
                     &.{.Required},
                 );
             }
@@ -680,7 +698,7 @@ pub const natives: []const Native = &.{
                 return .initMono(
                     try type_checker.nativeFunction(
                         &.{try type_checker.table(generic_key, generic_value)},
-                        try type_checker.record(&.{
+                        try type_checker.array(try type_checker.record(&.{
                             .{
                                 .key = "key",
                                 .value = generic_key,
@@ -689,7 +707,7 @@ pub const natives: []const Native = &.{
                                 .key = "value",
                                 .value = generic_value,
                             },
-                        }),
+                        })),
                     ),
                     &.{.Required},
                 );

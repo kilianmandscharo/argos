@@ -44,7 +44,7 @@ pub const ScriptContext = struct {
 
         std.debug.print("{s}:{d}:{d}: error: ", .{
             self.file_name,
-            result.line.no + 1,
+            result.line.no + 1 - self.line_offset,
             result.col + 1,
         });
 
@@ -88,6 +88,7 @@ pub const TableGlobals = std.HashMapUnmanaged(*object.ObjString, value.Value, St
 
 pub fn run(io: std.Io, gpa: std.mem.Allocator, static_arena: std.mem.Allocator, file_name: []const u8, source: []const u8) !InterpretResult {
     if (comptime constants.debug_trace_execution) logDebug("Starting pre-compilation...", .{});
+    const pre_compilation_start = std.Io.Timestamp.now(io, .real);
 
     var line_offset: usize = 0;
     var buf: std.Io.Writer.Allocating = .init(static_arena);
@@ -108,6 +109,10 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, static_arena: std.mem.Allocator, 
     var ast_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     const program = try parser.createAst(ast_arena.allocator(), &script_context);
 
+    if (comptime constants.log_execution_time) logDebug("pre-compilation took {d}ms", .{std.Io.Timestamp.now(io, .real).toMilliseconds() - pre_compilation_start.toMilliseconds()});
+
+    const compilation_start = std.Io.Timestamp.now(io, .real);
+
     var vm = try static_arena.create(VirtualMachine);
     var cm = try static_arena.create(compiler.Compiler);
 
@@ -126,6 +131,9 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, static_arena: std.mem.Allocator, 
     ast_arena.deinit();
 
     if (comptime constants.debug_trace_execution) logDebug("Compilation finished.", .{});
+    if (comptime constants.log_execution_time) logDebug("compilation took {d}ms", .{std.Io.Timestamp.now(io, .real).toMilliseconds() - compilation_start.toMilliseconds()});
+
+    const run_start = std.Io.Timestamp.now(io, .real);
 
     vm.push(value.wrapObj(&function.obj));
     try vm.call(function, 0, null);
@@ -143,6 +151,8 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, static_arena: std.mem.Allocator, 
             return .RuntimeError;
         }
     }
+
+    if (comptime constants.log_execution_time) logDebug("run took {d}ms", .{std.Io.Timestamp.now(io, .real).toMilliseconds() - run_start.toMilliseconds()});
 
     return .Ok;
 }
