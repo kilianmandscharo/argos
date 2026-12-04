@@ -123,7 +123,6 @@ pub const raw_natives: []const NativeRaw = &.{
         \\        array_set(a, x, array_get(a, y))
         \\        array_set(a, y, tmp)
         \\    )
-        \\
         \\    qsort = (a, start, end) -> (
         \\        if start < end then (
         \\            swap(a, start, (start + end) / 2)
@@ -145,7 +144,6 @@ pub const raw_natives: []const NativeRaw = &.{
         \\            qsort(a, pivot_index + 1, end)
         \\        )
         \\    )
-        \\
         \\    qsort(array, 0, array_len(array) - 1)
         \\)
         ,

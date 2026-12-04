@@ -211,6 +211,16 @@ pub const Compiler = struct {
         });
     }
 
+    fn logColor(self: *const Compiler, comptime fmt: []const u8, args: anytype, color: logging.LogColor) void {
+        logging.log(fmt, args, .{
+            .messageLevel = .Debug,
+            .currentLevel = .Debug,
+            .indent = self.debug_indent,
+            .module = "Compiler",
+            .color = color,
+        });
+    }
+
     pub fn initNativeFunctions(self: *Compiler) !void {
         for (native.natives) |item| {
             try self.globals.put(self.gc_alloc, item.name, try self.runtime_allocator.allocateNative(item.function));
@@ -462,7 +472,7 @@ pub const Compiler = struct {
         const func_t = self.getType(call.function);
 
         const current_function = self.getFunction();
-        if (constants.debug_compiler) self.log("function {s} is tail_recursive: {}", .{ current_function.getDisplayName(), current_function.tail_recursive });
+        if (constants.debug_compiler) self.logColor("function {s} is tail_recursive: {}", .{ current_function.getDisplayName(), current_function.tail_recursive }, .Green);
 
         if (isRecursiveCall(current_function, call) and current_function.tail_recursive) {
             try self.compileArgs(params, call.args);
