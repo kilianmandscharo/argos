@@ -259,6 +259,7 @@ fn parseLiteral(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expre
 fn parseIdentifier(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
     _ = prev_token_type;
     const token = parser.getPrevious();
+    if (std.mem.eql(u8, token.data, "None")) return .init(.{ .Option = .{ .None = {} } }, .init(token.start, token.end));
     return .init(.{ .Identifier = token.toString() }, .init(token.start, token.end));
 }
 
@@ -463,6 +464,11 @@ fn parseCall(parser: *Parser, left: ast.Expression) !ast.Expression {
     );
 
     const left_owned = try parser.createExpression(left);
+
+    if (left.data == .Identifier and std.mem.eql(u8, left.data.Identifier, "Some")) {
+        if (args.items.len != 1) return parser.errorAtPrevious("expect one arg for Some");
+        return .init(.{ .Option = .{ .Some = args.items[0] } }, .init(left.span.start, parser.getCurrent().end));
+    }
 
     return .init(.{ .Call = .{ .function = left_owned, .args = args.items } }, .init(left.span.start, parser.getCurrent().end));
 }

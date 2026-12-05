@@ -20,7 +20,7 @@ const run = struct {
     }
 }.runTest;
 
-test "vm tests" {
+test "vm" {
     const test_cases = [_]TestCase{
         .{
             .description = "variable declaration",
@@ -196,10 +196,10 @@ test "vm tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate vm tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate vm", &test_cases, run);
 }
 
-test "if tests" {
+test "if" {
     const test_cases = [_]TestCase{
         .{
             .description = "evaluate to if",
@@ -261,24 +261,18 @@ test "if tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate function tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate if", &test_cases, run);
 }
 
-test "match tests" {
+test "match" {
     const test_cases = [_]TestCase{
-        .{
-            .description = "one line",
-            .source =
-            \\foo = match 42 with | 42 -> true
-            \\assert(foo == true)
-            ,
-        },
         .{
             .description = "second branch",
             .source =
             \\foo = match 42 with
             \\| 41 -> 1
             \\| 42 -> 2
+            \\| _ -> 3
             \\assert(foo == 2)
             ,
         },
@@ -313,15 +307,6 @@ test "match tests" {
             ,
         },
         .{
-            .description = "fallthrough",
-            .source =
-            \\foo = match 41 with
-            \\| 42 -> assert(true)
-            \\| 43 -> assert(true)
-            \\assert(foo == ())
-            ,
-        },
-        .{
             .description = "nested",
             .source =
             \\foo = 96
@@ -330,8 +315,10 @@ test "match tests" {
             \\| 43 -> (match foo with
             \\    | 95 -> 2
             \\    | 96 -> 3
-            \\    | 97 -> 4)
-            \\| 44 -> 5
+            \\    | 97 -> 4
+            \\    | _ -> 5)
+            \\| 44 -> 6
+            \\| _ -> 7
             \\assert(bar == 3)
             ,
         },
@@ -344,9 +331,11 @@ test "match tests" {
             \\| 43 -> (match foo with
             \\    | 95 -> 2
             \\    | 96 -> 3
-            \\    | 97 -> 4)
-            \\| 44 -> 5
-            \\assert(bar == 5)
+            \\    | 97 -> 4
+            \\    | _ -> 6)
+            \\| 44 -> 7
+            \\| _ -> 8
+            \\assert(bar == 7)
             ,
         },
         .{
@@ -357,6 +346,7 @@ test "match tests" {
             \\| 43 -> (bar = 2
             \\     bar + 1)
             \\| 44 -> 5
+            \\| _ -> 6
             \\assert(foo == 3)
             ,
         },
@@ -366,6 +356,7 @@ test "match tests" {
             \\list = []
             \\foo = match list with
             \\| [] -> 2
+            \\| h :: t -> 3
             \\assert(foo == 2)
             ,
         },
@@ -393,10 +384,10 @@ test "match tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate function tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate match", &test_cases, run);
 }
 
-test "function tests" {
+test "function" {
     const test_cases = [_]TestCase{
         .{
             .description = "unit return",
@@ -557,10 +548,10 @@ test "function tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate function tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate function", &test_cases, run);
 }
 
-test "record tests" {
+test "record" {
     const test_cases = [_]TestCase{
         .{
             .description = "literal access",
@@ -625,10 +616,10 @@ test "record tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate record tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate record", &test_cases, run);
 }
 
-test "string tests" {
+test "string" {
     const test_cases = [_]TestCase{
         .{
             .description = "str",
@@ -750,10 +741,10 @@ test "string tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate string tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate string", &test_cases, run);
 }
 
-test "number tests" {
+test "number" {
     const test_cases = [_]TestCase{
         .{
             .description = "float from int",
@@ -790,10 +781,10 @@ test "number tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate number tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate number", &test_cases, run);
 }
 
-test "list tests" {
+test "list" {
     const test_cases = [_]TestCase{
         .{
             .description = "empty list",
@@ -1009,25 +1000,35 @@ test "list tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate function tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate list", &test_cases, run);
 }
 
-test "table tests" {
+test "table" {
     const test_cases = [_]TestCase{
         .{
             .description = "init, set and get",
             .source =
             \\t = table_init()
             \\table_set(t, "foo", 1)
-            \\assert(table_get(t, "foo") == 1)
+            \\assert(table_get(t, "foo") == Some(1))
+            ,
+        },
+        .{
+            .description = "in match",
+            .source =
+            \\t = table_init()
+            \\foo = match table_get(t, "foo") with
+            \\| Some(x) -> x
+            \\| None -> 1
+            \\assert(foo == 1)
             ,
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate table tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate table", &test_cases, run);
 }
 
-test "array tests" {
+test "array" {
     const test_cases = [_]TestCase{
         .{
             .description = "init, set, append and get",
@@ -1045,5 +1046,37 @@ test "array tests" {
         },
     };
 
-    try test_utils.runTests(TestCase, "evaluate array tests", &test_cases, run);
+    try test_utils.runTests(TestCase, "evaluate array", &test_cases, run);
+}
+
+test "option" {
+    const test_cases = [_]TestCase{
+        .{
+            .description = "in match",
+            .source =
+            \\foo = (x) -> 
+            \\    match x with
+            \\    | Some(val) -> val * 2
+            \\    | None -> 0
+            \\assert(foo(Some(5)) == 10)
+            \\assert(foo(None) == 0)
+            ,
+        },
+        .{
+            .description = "equality",
+            .source =
+            \\a = match Some(1) with
+            \\| Some(1) -> 1
+            \\| None -> 0
+            \\assert(a == 1)
+            \\
+            \\assert(None == None)
+            \\assert(Some("foo") == Some("foo"))
+            \\foo = 2
+            \\assert(Some(foo) == Some(foo))
+            ,
+        },
+    };
+
+    try test_utils.runTests(TestCase, "evaluate option", &test_cases, run);
 }

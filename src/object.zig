@@ -12,7 +12,7 @@ fn logDebug(comptime fmt: []const u8, args: anytype) void {
     });
 }
 
-pub const ObjType = enum { String, Function, NativeFn, Closure, Upvalue, List, ListItem, Record, Array, Table };
+pub const ObjType = enum { String, Function, NativeFn, Closure, Upvalue, List, ListItem, Record, Array, Table, Some };
 
 pub const Obj = struct {
     type: ObjType,
@@ -38,6 +38,7 @@ pub const Obj = struct {
             .Record => try self.asRecord().format(writer),
             .Array => try self.asArray().format(writer),
             .Table => try self.asTable().format(writer),
+            .Some => try self.asSome().format(writer),
         }
     }
 
@@ -93,6 +94,10 @@ pub const Obj = struct {
                 table_obj.data.deinit(gc_alloc);
                 gc_alloc.destroy(table_obj);
             },
+            .Some => {
+                const option_obj = self.asSome();
+                gc_alloc.destroy(option_obj);
+            },
         }
     }
 
@@ -133,6 +138,10 @@ pub const Obj = struct {
     }
 
     pub inline fn asTable(self: *@This()) *ObjTable {
+        return @alignCast(@fieldParentPtr("obj", self));
+    }
+
+    pub inline fn asSome(self: *@This()) *ObjSome {
         return @alignCast(@fieldParentPtr("obj", self));
     }
 };
@@ -383,5 +392,16 @@ pub const ObjTable = struct {
         //     }
         // }
         // try writer.print(" }}}}", .{});
+    }
+};
+
+pub const ObjSome = struct {
+    pub const KIND = ObjType.Some;
+
+    obj: Obj = undefined,
+    value: value.Value,
+
+    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("Some({f})", .{self.value});
     }
 };

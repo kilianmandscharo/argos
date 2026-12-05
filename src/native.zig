@@ -593,11 +593,13 @@ pub const natives: []const Native = &.{
         .name = "table_get",
         .function = struct {
             fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
-                _ = vm;
                 const table = args[0].asObj().asTable();
                 const key = args[1];
-                // TODO: change when we have option types
-                return table.data.get(key).?;
+                if (table.data.get(key)) |val| {
+                    const obj = try vm.runtime_allocator.allocateSome(val);
+                    return value.wrapObj(obj);
+                }
+                return value.valueNone();
             }
         }.native,
         .getDecl = struct {
@@ -609,7 +611,7 @@ pub const natives: []const Native = &.{
                     vars,
                     try type_checker.nativeFunction(
                         &.{ try type_checker.table(key, val), key },
-                        val,
+                        try type_checker.option(val),
                     ),
                     &.{ .Required, .Required },
                 );
@@ -835,6 +837,30 @@ pub const natives: []const Native = &.{
                         c(.Unit),
                     ),
                     &.{ .Required, .Required },
+                );
+            }
+        }.getDecl,
+    },
+    .{
+        .name = "unwrap",
+        .function = struct {
+            fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
+                const val = args[0];
+                if (val == .None) return vm.runtimeError("called unwrap on a None value", .{});
+                return val.asObj().asSome().value;
+            }
+        }.native,
+        .getDecl = struct {
+            fn getDecl(type_checker: *hm.TypeChecker) anyerror!hm.Declaration {
+                const val = try type_checker.variable();
+                const vars = try type_checker.compiler_arena.dupe(*hm.Var, &.{val.Var});
+                return .initPoly(
+                    vars,
+                    try type_checker.nativeFunction(
+                        &.{try type_checker.option(val)},
+                        val,
+                    ),
+                    &.{.Required},
                 );
             }
         }.getDecl,

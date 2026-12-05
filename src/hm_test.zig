@@ -19,9 +19,7 @@ fn expectType(expected_t: *const hm.Type, actual_t: *const hm.Type) !void {
                 try std.testing.expectEqual(actual.Var.link, null);
             }
         },
-        .Const => |con| {
-            try std.testing.expectEqual(con, actual.Const);
-        },
+        .Const => |con| try std.testing.expectEqual(con, actual.Const),
         .Func => |f| {
             try std.testing.expectEqual(f.from.len, actual.Func.from.len);
             for (0..f.from.len) |i| {
@@ -36,9 +34,7 @@ fn expectType(expected_t: *const hm.Type, actual_t: *const hm.Type) !void {
                 try expectType(r[i].value, actual.Record[i].value);
             }
         },
-        .List => |l| {
-            try expectType(l, actual.List);
-        },
+        .List => |l| try expectType(l, actual.List),
         .Array => |a| {
             try expectType(a, actual.Array);
         },
@@ -46,6 +42,7 @@ fn expectType(expected_t: *const hm.Type, actual_t: *const hm.Type) !void {
             try expectType(t.key, actual.Table.key);
             try expectType(t.value, actual.Table.value);
         },
+        .Option => |o| try expectType(o, actual.Option),
     }
 }
 
@@ -74,6 +71,12 @@ fn funcType(arena: std.mem.Allocator, params: []const *const hm.Type, ret: *cons
 fn listType(arena: std.mem.Allocator, l_type: *const hm.Type) !*const hm.Type {
     const t = try arena.create(hm.Type);
     t.* = .{ .List = l_type };
+    return t;
+}
+
+fn optionType(arena: std.mem.Allocator, o_type: *const hm.Type) !*const hm.Type {
+    const t = try arena.create(hm.Type);
+    t.* = .{ .Option = o_type };
     return t;
 }
 
@@ -661,7 +664,7 @@ test "type checker" {
             \\t2 = table_init()
             \\table_set(t2, 123, 1)
             \\
-            \\table_get(t1, "foo") + table_get(t2, 123)
+            \\unwrap(table_get(t1, "foo")) + unwrap(table_get(t2, 123))
             ,
             .expected = c(.Integer),
         },
@@ -738,6 +741,66 @@ test "type checker" {
         },
     };
 
+    const option_test_cases = [_]TypeCheckerTestCase{
+        .{
+            .description = "some",
+            .source =
+            \\Some(5)
+            ,
+            .expected = try optionType(alloc, c(.Integer)),
+        },
+        .{
+            .description = "as return type",
+            .source =
+            \\foo = (x) -> if x == 0 then None else Some("foo")
+            \\foo(10)
+            ,
+            .expected = try optionType(alloc, c(.String)),
+        },
+        .{
+            .description = "in match",
+            .source =
+            \\match Some(5) with
+            \\| Some(x) -> x + 2
+            \\| None -> 0
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "in match as return type some",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Some(foo) -> foo * 2
+            \\    | None -> 0
+            \\foo(Some(5))
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "in match as return type none",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Some(foo) -> foo * 2
+            \\    | None -> 0
+            \\foo(None)
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "in match as return type invalid",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Some(foo) -> foo * 2
+            \\    | None -> 0
+            \\foo(Some("bar"))
+            ,
+            .expect_error = error.CantUnify,
+        },
+    };
+
     try test_utils.runTests(TypeCheckerTestCase, "evaluate unary checks", &unary_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate binary checks", &binary_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate list checks", &list_test_cases, runTypeCheckerTest);
@@ -748,4 +811,5 @@ test "type checker" {
     try test_utils.runTests(TypeCheckerTestCase, "evaluate match checks", &match_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate table checks", &table_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate array checks", &array_test_cases, runTypeCheckerTest);
+    try test_utils.runTests(TypeCheckerTestCase, "evaluate option checks", &option_test_cases, runTypeCheckerTest);
 }

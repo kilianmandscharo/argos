@@ -527,6 +527,12 @@ pub const VirtualMachine = struct {
                         ip += offset;
                     }
                 },
+                .JumpIfEq => {
+                    const offset = readU16(&ip, frame);
+                    if (isEqual(self.peek(1), self.peekTop())) {
+                        ip += offset;
+                    }
+                },
                 .IsEmpty => {
                     const val = self.peekTop();
                     if (!val.isObjType(.List)) {
@@ -595,6 +601,11 @@ pub const VirtualMachine = struct {
                     }
                     self.push(val);
                 },
+                .SomeInit => {
+                    const val = self.pop();
+                    const obj = try self.runtime_allocator.allocateSome(val);
+                    self.push(value.wrapObj(obj));
+                },
                 .RecordInit => {
                     var count = readU16(&ip, frame);
                     const fields = try self.gc_alloc.alloc(value.Value, count);
@@ -609,6 +620,10 @@ pub const VirtualMachine = struct {
                     const record = self.pop().asObj().asRecord();
                     const index = readU16(&ip, frame);
                     self.push(record.fields[index]);
+                },
+                .Unwrap => {
+                    const some = self.peekTop();
+                    self.swapTop(some.asObj().asSome().value);
                 },
                 .Return => {
                     const result = self.pop();
@@ -696,11 +711,12 @@ pub const VirtualMachine = struct {
             .Int => a.Int == b.Int,
             .Float => a.Float == b.Float,
             .Bool => a.Bool == b.Bool,
-            .Unit => true,
+            .Unit, .None => true,
             .Obj => |obj| {
                 if (obj == b.asObj()) return true;
                 switch (obj.type) {
                     .String, .Function, .NativeFn, .Closure, .Upvalue, .Array, .Table => return false,
+                    .Some => return isEqual(a.asObj().asSome().value, b.asObj().asSome().value),
                     .List => {
                         var it_a = obj.asList().iterator();
                         var it_b = b.asObj().asList().iterator();

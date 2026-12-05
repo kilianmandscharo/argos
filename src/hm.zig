@@ -24,6 +24,7 @@ pub const Type = union(enum) {
     Record: []const RecordEntry,
     Array: *const Type,
     Table: *Table,
+    Option: *const Type,
 
     pub fn prune(self: *const Type) *const Type {
         switch (self.*) {
@@ -85,26 +86,14 @@ pub const Type = union(enum) {
                     try writer.print("}}", .{});
                 }
             },
-            .List => |l| {
-                try writer.print("[", .{});
-                try l.format(writer);
-                try writer.print("]", .{});
-            },
+            .List => |l| try writer.print("[ {f} ]", .{l}),
             .Record => |r| {
                 try writer.print("{{ ", .{});
                 for (r) |e| try writer.print("{s}: {f} ", .{ e.key, e.value });
                 try writer.print("}}", .{});
             },
-            .Array => |a| {
-                try writer.print("[[", .{});
-                try a.format(writer);
-                try writer.print("]]", .{});
-            },
-            .Table => |t| {
-                try writer.print("{{{{", .{});
-                try writer.print("{f}: {f}", .{ t.key, t.value });
-                try writer.print("}}}}", .{});
-            },
+            .Array => |a| try writer.print("[[ {f} ]]", .{a}),
+            .Table => |t| try writer.print("{{{{ {f}: {f} }}}}", .{ t.key, t.value }),
             .Func => |f| {
                 try writer.print("(", .{});
                 for (f.from, 0..) |param, i| {
@@ -118,6 +107,7 @@ pub const Type = union(enum) {
                 if (f.is_native) try writer.print(" (native)", .{});
                 if (f.is_generic) try writer.print(" (generic)", .{});
             },
+            .Option => |o| try writer.print("Option ({f})", .{o}),
         }
     }
 };
@@ -325,6 +315,10 @@ pub const TypeChecker = struct {
         return .{ .root = root, .type_map = self.type_map };
     }
 
+    pub fn option(self: *TypeChecker, t: *const Type) !*const Type {
+        return try self.createType(.{ .Option = t });
+    }
+
     pub fn variable(self: *TypeChecker) !*const Type {
         const v = try self.newVar();
         return try self.createType(.{ .Var = v });
@@ -396,6 +390,9 @@ pub const TypeChecker = struct {
             .List => |l| {
                 return try self.list(try self.copy(freshVars, l));
             },
+            .Option => |o| {
+                return try self.option(try self.copy(freshVars, o));
+            },
             .Array => |a| {
                 return try self.array(try self.copy(freshVars, a));
             },
@@ -460,6 +457,7 @@ pub const TypeChecker = struct {
                 try self.freeVars(out, f.to);
             },
             .List => |l| try self.freeVars(out, l),
+            .Option => |o| try self.freeVars(out, o),
             .Record => |r| for (r) |entry| try self.freeVars(out, entry.value),
             .Array => |a| try self.freeVars(out, a),
             .Table => |tbl| {
@@ -567,6 +565,8 @@ pub const TypeChecker = struct {
             try self.unify(a.List, b.List);
         } else if (a.* == .Array and b.* == .Array) {
             try self.unify(a.Array, b.Array);
+        } else if (a.* == .Option and b.* == .Option) {
+            try self.unify(a.Option, b.Option);
         } else if (a.* == .Table and b.* == .Table) {
             try self.unify(a.Table.key, b.Table.key);
             try self.unify(a.Table.value, b.Table.value);
@@ -727,7 +727,15 @@ pub const TypeChecker = struct {
     fn inferMatch(self: *TypeChecker, env: *Env, match: *const ast.Match) !*const Type {
         const target_t = try self.infer(env, match.target);
         const result = try self.variable();
+
         var found_catch_all = false;
+        var found_true = false;
+        var found_false = false;
+        var found_unit = false;
+        var found_some = false;
+        var found_none = false;
+        var found_cons = false;
+        var found_empty_list = false;
 
         for (match.arms) |*arm| {
             switch (arm.pattern.data) {
@@ -739,6 +747,7 @@ pub const TypeChecker = struct {
                 .Binary => |*binary| {
                     switch (binary.operator) {
                         .Cons => {
+                            found_cons = true;
                             try self.unify(target_t, try self.genericList());
                             const inner_env = try Env.init(self.scratch(), env);
                             if (!isDiscard(binary.left.data.Identifier)) {
@@ -760,11 +769,62 @@ pub const TypeChecker = struct {
                         },
                     }
                 },
+                .Option => |opt| {
+                    switch (opt) {
+                        .Some => |e| {
+                            found_some = true;
+                            if (e.data == .Identifier) {
+                                const opt_t = try self.option(try self.variable());
+                                try self.unify(target_t, opt_t);
+                                const inner_env = try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(opt_t.Option));
+                                const t = try self.infer(inner_env, arm.expression);
+                                try self.unify(t, result);
+                            } else {
+                                try self.unify(target_t, try self.option(try self.infer(env, e)));
+                            }
+                        },
+                        .None => {
+                            found_none = true;
+                            try self.unify(target_t, try self.option(try self.variable()));
+                        },
+                    }
+                },
                 else => {
+                    switch (arm.pattern.data) {
+                        .Boolean => |b| {
+                            if (b) {
+                                found_true = true;
+                            } else {
+                                found_false = true;
+                            }
+                        },
+                        .Unit => found_unit = true,
+                        .List => |l| if (l.len == 0) {
+                            found_empty_list = true;
+                        },
+                        else => {},
+                    }
                     try self.unify(target_t, try self.infer(env, arm.pattern));
                     try self.unify(try self.infer(env, arm.expression), result);
                 },
             }
+        }
+
+        switch (target_t.prune().*) {
+            .Const => |con| {
+                switch (con) {
+                    .Boolean => if (!found_catch_all and (!found_true or !found_false)) return error.NonExhaustiveMatch,
+                    .Unit => if (!found_catch_all and !found_unit) return error.NonExhaustiveMatch,
+                    else => if (!found_catch_all) return error.NonExhaustiveMatch,
+                }
+            },
+            .Option => {
+                if (!found_catch_all and (!found_some or !found_none)) return error.NonExhaustiveMatch;
+            },
+            .List => {
+                if (!found_catch_all and (!found_cons or !found_empty_list)) return error.NonExhaustiveMatch;
+            },
+            else => if (!found_catch_all) return error.NonExhaustiveMatch,
         }
 
         return result;
@@ -964,6 +1024,12 @@ pub const TypeChecker = struct {
                 const result = try self.inferFunction(inner_env, &f);
                 try self.type_map.put(self.compiler_arena, expr, result.t);
                 return result.t;
+            },
+            .Option => |opt| {
+                return switch (opt) {
+                    .Some => |e| try self.option(try self.infer(env, e)),
+                    .None => try self.option(try self.variable()),
+                };
             },
             .String => c(.String),
             .Integer => c(.Integer),

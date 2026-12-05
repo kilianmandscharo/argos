@@ -7,6 +7,7 @@ pub const Value = union(enum) {
     Bool: bool,
     Unit,
     Obj: *object.Obj,
+    None,
 
     pub fn format(
         self: @This(),
@@ -24,6 +25,7 @@ pub const Value = union(enum) {
             .Bool => |val| try writer.print("{}", .{val}),
             .Unit => try writer.print("()", .{}),
             .Obj => |val| try val.format(writer),
+            .None => try writer.print("None", .{}),
         }
     }
 
@@ -62,4 +64,8 @@ pub inline fn wrapBool(val: bool) Value {
 
 pub inline fn valueUnit() Value {
     return .Unit;
+}
+
+pub inline fn valueNone() Value {
+    return .None;
 }

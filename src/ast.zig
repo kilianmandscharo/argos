@@ -149,6 +149,18 @@ pub const Expression = struct {
                 .{ .key = "left", .value = try expr.left.toObj(arena) },
                 .{ .key = "right", .value = try JsonValue.create(arena, .{ .String = expr.right }) },
             }),
+            .Option => |expr| {
+                switch (expr) {
+                    .Some => |e| return try JsonValue.obj(arena, &.{
+                        .{ .key = "kind", .value = try JsonValue.create(arena, .{ .String = "Some" }) },
+                        .{ .key = "value", .value = try e.toObj(arena) },
+                    }),
+                    .None => return try JsonValue.obj(arena, &.{
+                        .{ .key = "kind", .value = try JsonValue.create(arena, .{ .String = "None" }) },
+                        .{ .key = "value", .value = try JsonValue.create(arena, .{ .Null = {} }) },
+                    }),
+                }
+            },
         };
     }
 };
@@ -171,6 +183,12 @@ pub const ExpressionData = union(enum) {
     If: If,
     Access: Access,
     Unit,
+    Option: Option,
+};
+
+pub const Option = union(enum) {
+    Some: *const Expression,
+    None,
 };
 
 pub const Access = struct {

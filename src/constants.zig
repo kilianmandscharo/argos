@@ -15,4 +15,4 @@ pub const gc_heap_grow_factor = 2;
 
 pub const stack_trace_on_error = false;
 pub const vm_test_mode = true;
-pub const log_execution_time = true;
+pub const log_execution_time = false;

@@ -188,6 +188,12 @@ pub const RuntimeAllocator = struct {
         return closure;
     }
 
+    pub fn allocateSome(self: *RuntimeAllocator, val: value.Value) !*object.Obj {
+        const option = try self.allocateObject(object.ObjSome);
+        option.value = val;
+        return &option.obj;
+    }
+
     pub fn allocateString(self: *RuntimeAllocator, chars: []const u8, hash: u64) !*object.Obj {
         const string = try self.allocateObject(object.ObjString);
         string.chars = chars;
@@ -307,6 +313,9 @@ pub const RuntimeAllocator = struct {
             },
             .Array => {
                 for (obj.asArray().data.items) |item| try self.markValue(item);
+            },
+            .Some => {
+                try self.markValue(obj.asSome().value);
             },
             .Table => {
                 var it = obj.asTable().data.iterator();

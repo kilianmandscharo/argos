@@ -560,6 +560,122 @@ pub const Compiler = struct {
         try self.emitOp(.Unit);
     }
 
+    fn compileMatch(self: *Compiler, match: *const ast.Match) !void {
+        try self.compileExpression(match.target);
+
+        var end_jumps: std.ArrayList(usize) = .empty;
+        var found_else = false;
+
+        for (match.arms) |arm| {
+            if (arm.pattern.data == .Identifier and std.mem.eql(u8, arm.pattern.data.Identifier, "_")) {
+                try self.emitOp(.Pop);
+                try self.compileExpression(arm.expression);
+                found_else = true;
+                break;
+            }
+
+            if (arm.pattern.data == .List and arm.pattern.data.List.len == 0) {
+                try self.emitOp(.IsEmpty);
+                const jump = try self.emitJump(.JumpIfFalse);
+
+                try self.emitOp(.Pop);
+                try self.emitOp(.Pop);
+
+                try self.compileExpression(arm.expression);
+
+                try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
+
+                try self.patchJump(jump);
+                try self.emitOp(.Pop);
+
+                continue;
+            }
+
+            if (arm.pattern.data == .Option and arm.pattern.data.Option == .Some) {
+                switch (arm.pattern.data.Option.Some.data) {
+                    .Identifier => |name| {
+                        try self.emitConstant(.None);
+
+                        const then_jump = try self.emitJump(.JumpIfEq);
+
+                        try self.emitOp(.Pop);
+                        try self.emitOp(.Unwrap);
+
+                        const currentFunction = self.getFunction();
+                        currentFunction.beginScope();
+                        try currentFunction.addLocal(name, null);
+                        try self.compileExpression(arm.expression);
+                        currentFunction.endScope();
+                        try currentFunction.cleanupLocals();
+
+                        try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
+
+                        try self.patchJump(then_jump);
+                        try self.emitOp(.Pop);
+
+                        continue;
+                    },
+                    else => {},
+                }
+            }
+
+            if (arm.pattern.data == .Binary and arm.pattern.data.Binary.operator == .Cons) {
+                const cons = arm.pattern.data.Binary;
+                if (cons.left.data != .Identifier) {
+                    return self.errorAt(arm.pattern.span, "expect identifier on left side of cons pattern");
+                }
+                if (cons.right.data != .Identifier) {
+                    return self.errorAt(arm.pattern.span, "expect identifier on right side of cons pattern");
+                }
+
+                try self.emitOp(.IsEmpty);
+                try self.emitOp(.Not);
+                const jump = try self.emitJump(.JumpIfFalse);
+
+                try self.emitOp(.Pop);
+                try self.emitOp(.CloneAndPopFirst);
+
+                const currentFunction = self.getFunction();
+                currentFunction.beginScope();
+                try currentFunction.addLocal(cons.left.data.Identifier, null);
+                try currentFunction.addLocal(cons.right.data.Identifier, null);
+                try self.compileExpression(arm.expression);
+                currentFunction.endScope();
+                try currentFunction.cleanupLocals();
+
+                try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
+
+                try self.patchJump(jump);
+                try self.emitOp(.Pop);
+
+                continue;
+            }
+
+            try self.compileExpression(arm.pattern);
+
+            const then_jump = try self.emitJump(.JumpIfNotEq);
+
+            try self.emitOp(.Pop);
+            try self.emitOp(.Pop);
+
+            try self.compileExpression(arm.expression);
+
+            try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
+
+            try self.patchJump(then_jump);
+            try self.emitOp(.Pop);
+        }
+
+        if (!found_else) {
+            try self.emitOp(.Pop);
+            try self.emitOp(.Unit);
+        }
+
+        for (end_jumps.items) |jump| {
+            try self.patchJump(jump);
+        }
+    }
+
     fn compileExpression(self: *Compiler, expr: *const ast.Expression) anyerror!void {
         if (comptime constants.debug_compiler) {
             self.log("compiling {f}", .{expr});
@@ -740,93 +856,7 @@ pub const Compiler = struct {
                 try self.emitConstant(value.wrapObj(&new_list.obj));
                 try self.emitOpU16(.ListInit, @intCast(list.len));
             },
-            .Match => |match| {
-                try self.compileExpression(match.target);
-
-                var end_jumps: std.ArrayList(usize) = .empty;
-                var found_else = false;
-
-                for (match.arms) |arm| {
-                    if (arm.pattern.data == .Identifier and std.mem.eql(u8, arm.pattern.data.Identifier, "_")) {
-                        try self.emitOp(.Pop);
-                        try self.compileExpression(arm.expression);
-                        found_else = true;
-                        break;
-                    }
-
-                    if (arm.pattern.data == .List and arm.pattern.data.List.len == 0) {
-                        try self.emitOp(.IsEmpty);
-                        const jump = try self.emitJump(.JumpIfFalse);
-
-                        try self.emitOp(.Pop);
-                        try self.emitOp(.Pop);
-
-                        try self.compileExpression(arm.expression);
-
-                        try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
-
-                        try self.patchJump(jump);
-                        try self.emitOp(.Pop);
-
-                        continue;
-                    }
-
-                    if (arm.pattern.data == .Binary and arm.pattern.data.Binary.operator == .Cons) {
-                        const cons = arm.pattern.data.Binary;
-                        if (cons.left.data != .Identifier) {
-                            return self.errorAt(arm.pattern.span, "expect identifier on left side of cons pattern");
-                        }
-                        if (cons.right.data != .Identifier) {
-                            return self.errorAt(arm.pattern.span, "expect identifier on right side of cons pattern");
-                        }
-
-                        try self.emitOp(.IsEmpty);
-                        try self.emitOp(.Not);
-                        const jump = try self.emitJump(.JumpIfFalse);
-
-                        try self.emitOp(.Pop);
-                        try self.emitOp(.CloneAndPopFirst);
-
-                        const currentFunction = self.getFunction();
-                        currentFunction.beginScope();
-                        try currentFunction.addLocal(cons.left.data.Identifier, null);
-                        try currentFunction.addLocal(cons.right.data.Identifier, null);
-                        try self.compileExpression(arm.expression);
-                        currentFunction.endScope();
-                        try currentFunction.cleanupLocals();
-
-                        try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
-
-                        try self.patchJump(jump);
-                        try self.emitOp(.Pop);
-
-                        continue;
-                    }
-
-                    try self.compileExpression(arm.pattern);
-
-                    const then_jump = try self.emitJump(.JumpIfNotEq);
-
-                    try self.emitOp(.Pop);
-                    try self.emitOp(.Pop);
-
-                    try self.compileExpression(arm.expression);
-
-                    try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
-
-                    try self.patchJump(then_jump);
-                    try self.emitOp(.Pop);
-                }
-
-                if (!found_else) {
-                    try self.emitOp(.Pop);
-                    try self.emitOp(.Unit);
-                }
-
-                for (end_jumps.items) |jump| {
-                    try self.patchJump(jump);
-                }
-            },
+            .Match => |*match| try self.compileMatch(match),
             .If => |ifExpr| {
                 var end_jumps: std.ArrayList(usize) = .empty;
 
@@ -869,6 +899,15 @@ pub const Compiler = struct {
                 }
                 try self.compileExpression(access.left);
                 try self.emitOpU16(.Access, @intCast(index));
+            },
+            .Option => |option| {
+                switch (option) {
+                    .Some => |e| {
+                        try self.compileExpression(e);
+                        try self.emitOp(.SomeInit);
+                    },
+                    .None => try self.emitConstant(value.valueNone()),
+                }
             },
         }
 
@@ -948,6 +987,10 @@ pub const Compiler = struct {
             },
             .Function => |function| {
                 return checkTail(function_name, function.body, false);
+            },
+            .Option => |option| return switch (option) {
+                .Some => |e| checkTail(function_name, e, false),
+                .None => true,
             },
             .Record => |record| {
                 for (record) |field| if (!checkTail(function_name, field.value, in_tail)) return false;
