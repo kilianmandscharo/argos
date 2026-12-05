@@ -856,10 +856,7 @@ pub const Compiler = struct {
             },
             .Record => |record| {
                 for (record) |field| try self.compileExpression(field.value);
-                const fields = try self.gc_alloc.alloc(value.Value, record.len);
-                const obj = try self.runtime_allocator.allocateRecord(fields);
-                try self.emitConstant(value.wrapObj(obj));
-                try self.emitOpU16(.RecordInit, @intCast(fields.len));
+                try self.emitOpU16(.RecordInit, @intCast(record.len));
             },
             .Access => |access| {
                 const t = self.getType(access.left);

@@ -9,6 +9,3 @@
 - rework error messages
 - implement bytes
 - check how native generics are handled
-- natives:
-    - trim
-    - str

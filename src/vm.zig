@@ -596,14 +596,14 @@ pub const VirtualMachine = struct {
                     self.push(val);
                 },
                 .RecordInit => {
-                    const val = self.pop();
-                    const record = val.asObj().asRecord();
                     var count = readU16(&ip, frame);
+                    const fields = try self.gc_alloc.alloc(value.Value, count);
                     while (count > 0) {
                         count -= 1;
-                        record.fields[count] = self.pop();
+                        fields[count] = self.pop();
                     }
-                    self.push(val);
+                    const obj = try self.runtime_allocator.allocateRecord(fields);
+                    self.push(value.wrapObj(obj));
                 },
                 .Access => {
                     const record = self.pop().asObj().asRecord();
