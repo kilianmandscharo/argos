@@ -785,6 +785,8 @@ pub const TypeChecker = struct {
                         },
                         .None => {
                             found_none = true;
+                            const t = try self.infer(env, arm.expression);
+                            try self.unify(t, result);
                             try self.unify(target_t, try self.option(try self.variable()));
                         },
                     }

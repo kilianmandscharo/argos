@@ -386,23 +386,17 @@ pub const ObjTable = struct {
     data: std.HashMapUnmanaged(value.Value, value.Value, ValueContext, 80),
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        _ = self;
-
-        try writer.print("table", .{});
-
-        // TODO: why does printing fail?
-
-        // try writer.print("{{{{", .{});
-        // var it = self.data.iterator();
-        // var i: usize = 0;
-        // while (it.next()) |entry| : (i += 1) {
-        //     if (i == self.data.size - 1) {
-        //         try writer.print("{f} = {f}", .{ entry.key_ptr.*, entry.value_ptr.* });
-        //     } else {
-        //         try writer.print("{f} = {f}, ", .{ entry.key_ptr.*, entry.value_ptr.* });
-        //     }
-        // }
-        // try writer.print(" }}}}", .{});
+        try writer.print("{{{{ ", .{});
+        var it = self.data.iterator();
+        var i: usize = 0;
+        while (it.next()) |entry| : (i += 1) {
+            if (i == self.data.size - 1) {
+                try writer.print("{f} = {f}", .{ entry.key_ptr.*, entry.value_ptr.* });
+            } else {
+                try writer.print("{f} = {f}, ", .{ entry.key_ptr.*, entry.value_ptr.* });
+            }
+        }
+        try writer.print(" }}}}", .{});
     }
 };
 
