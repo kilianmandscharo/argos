@@ -150,8 +150,10 @@ pub const ObjString = struct {
     pub const KIND = ObjType.String;
 
     obj: Obj = undefined,
-    chars: []const u8,
     hash: u64,
+    chars: []const u8,
+    interned: bool = false,
+    hash_valid: bool = false,
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("{s}", .{self.chars});
@@ -354,17 +356,26 @@ const ValueContext = struct {
         return switch (val) {
             .Int => |int| std.hash.Wyhash.hash(0, std.mem.asBytes(&int)),
             .Obj => |obj| {
-                const addr: usize = @intFromPtr(obj);
-                return std.hash.Wyhash.hash(0, std.mem.asBytes(&addr));
+                switch (obj.type) {
+                    .String => {
+                        var s = obj.asString();
+                        if (s.hash_valid) return s.hash;
+                        s.hash = std.hash.Wyhash.hash(0, s.chars);
+                        s.hash_valid = true;
+                        return s.hash;
+                    },
+                    else => {
+                        const addr: usize = @intFromPtr(obj);
+                        return std.hash.Wyhash.hash(0, std.mem.asBytes(&addr));
+                    },
+                }
             },
             else => @panic("invalid table key"),
         };
     }
 
     pub fn eql(_: ValueContext, a: value.Value, b: value.Value) bool {
-        if (a == .Int and b == .Int) return a.Int == b.Int;
-        if (a == .Obj and b == .Obj) return a.Obj == b.Obj;
-        @panic("invalid table key");
+        return virtual_machine.VirtualMachine.isEqual(a, b);
     }
 };
 

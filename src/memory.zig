@@ -194,29 +194,36 @@ pub const RuntimeAllocator = struct {
         return &option.obj;
     }
 
-    pub fn allocateString(self: *RuntimeAllocator, chars: []const u8, hash: u64) !*object.Obj {
-        const string = try self.allocateObject(object.ObjString);
-        string.chars = chars;
-        string.hash = hash;
-        try self.vm.putString(string);
-        return &string.obj;
+    pub fn allocateString(self: *RuntimeAllocator, chars: []const u8, interned: bool, hash: u64, hash_valid: bool) !*object.Obj {
+        const owned = try self.allocateObject(object.ObjString);
+        owned.chars = chars;
+        owned.hash = hash;
+        owned.interned = interned;
+        owned.hash_valid = hash_valid;
+        try self.vm.putString(owned);
+        return &owned.obj;
     }
 
     pub fn copyString(self: *RuntimeAllocator, chars: []const u8) !*object.Obj {
+        if (chars.len > constants.string_interning_threshold) {
+            return try self.allocateString(try self.allocator().dupe(u8, chars), false, 0, false);
+        }
         const hash = std.hash.Wyhash.hash(0, chars);
         const interned = self.vm.findString(chars, hash);
-        const obj = interned orelse try self.allocateString(try self.allocator().dupe(u8, chars), hash);
-        return obj;
+        return interned orelse try self.allocateString(try self.allocator().dupe(u8, chars), true, hash, true);
     }
 
     pub fn copyOwnedString(self: *RuntimeAllocator, chars: []const u8) !*object.Obj {
+        if (chars.len > constants.string_interning_threshold) {
+            return try self.allocateString(chars, false, 0, false);
+        }
         const hash = std.hash.Wyhash.hash(0, chars);
         const interned = self.vm.findString(chars, hash);
         if (interned) |s| {
             self.allocator().free(chars);
             return s;
         }
-        return try self.allocateString(chars, hash);
+        return try self.allocateString(chars, true, hash, true);
     }
 
     pub fn collectGarbage(self: *RuntimeAllocator) !void {

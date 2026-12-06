@@ -664,20 +664,8 @@ pub const VirtualMachine = struct {
 
         const data: [2][]const u8 = .{ left, right };
         const chars = try std.mem.concat(self.gc_alloc, u8, &data);
-        errdefer self.gc_alloc.free(chars);
 
-        const hash = std.hash.Wyhash.hash(0, chars);
-        const interned = self.findString(chars, hash);
-
-        var result: value.Value = undefined;
-        if (interned) |string_object| {
-            self.gc_alloc.free(chars);
-            result = value.wrapObj(string_object);
-        } else {
-            result = value.wrapObj(try self.runtime_allocator.allocateString(chars, hash));
-        }
-
-        return result;
+        return value.wrapObj(try self.runtime_allocator.copyOwnedString(chars));
     }
 
     fn concatenateList(self: *VirtualMachine) !value.Value {
@@ -702,40 +690,48 @@ pub const VirtualMachine = struct {
         return val == .Bool and !val.Bool;
     }
 
-    fn isEqual(a: value.Value, b: value.Value) bool {
-        if (std.meta.activeTag(a) != std.meta.activeTag(b)) {
-            return false;
+    fn strEqual(a: *object.ObjString, b: *object.ObjString) bool {
+        if (a == b) return true;
+        if (a.interned and b.interned) return false;
+        if (a.chars.len != b.chars.len) return false;
+        if (a.hash_valid and b.hash_valid and a.hash != b.hash) return false;
+        return std.mem.eql(u8, a.chars, b.chars);
+    }
+
+    fn listEqual(a: *object.ObjList, b: *object.ObjList) bool {
+        var it_a = a.iterator();
+        var it_b = b.iterator();
+        while (true) {
+            const first = it_a.next();
+            const second = it_b.next();
+            if (first == null and second == null) return true;
+            if (first == null or second == null) return false;
+            if (!isEqual(first.?.value, second.?.value)) return false;
         }
+    }
+
+    fn recordEqual(a: *object.ObjRecord, b: *object.ObjRecord) bool {
+        if (a.fields.len != b.fields.len) return false;
+        for (0..a.fields.len) |i| if (!isEqual(a.fields[i], b.fields[i])) return false;
+        return true;
+    }
+
+    pub fn isEqual(a: value.Value, b: value.Value) bool {
+        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
         return switch (a) {
             .Int => a.Int == b.Int,
             .Float => a.Float == b.Float,
             .Bool => a.Bool == b.Bool,
             .Unit, .None => true,
             .Obj => |obj| {
-                if (obj == b.asObj()) return true;
-                switch (obj.type) {
-                    .String, .Function, .NativeFn, .Closure, .Upvalue, .Array, .Table => return false,
-                    .Some => return isEqual(a.asObj().asSome().value, b.asObj().asSome().value),
-                    .List => {
-                        var it_a = obj.asList().iterator();
-                        var it_b = b.asObj().asList().iterator();
-                        while (true) {
-                            const first = it_a.next();
-                            const second = it_b.next();
-                            if (first == null and second == null) return true;
-                            if (first == null or second == null) return false;
-                            if (!isEqual(first.?.value, second.?.value)) return false;
-                        }
-                    },
-                    .ListItem => return isEqual(a.asObj().asListItem().value, b.asObj().asListItem().value),
-                    .Record => {
-                        const first = obj.asRecord();
-                        const second = b.asObj().asRecord();
-                        if (first.fields.len != second.fields.len) return false;
-                        for (0..first.fields.len) |i| if (!isEqual(first.fields[i], second.fields[i])) return false;
-                        return true;
-                    },
-                }
+                return switch (obj.type) {
+                    .String => strEqual(a.asObj().asString(), b.asObj().asString()),
+                    .Some => isEqual(a.asObj().asSome().value, b.asObj().asSome().value),
+                    .List => listEqual(a.asObj().asList(), b.asObj().asList()),
+                    .ListItem => isEqual(a.asObj().asListItem().value, b.asObj().asListItem().value),
+                    .Record => recordEqual(a.asObj().asRecord(), b.asObj().asRecord()),
+                    .Function, .NativeFn, .Closure, .Upvalue, .Array, .Table => obj == b.asObj(),
+                };
             },
         };
     }
