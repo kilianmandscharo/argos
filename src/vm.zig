@@ -593,18 +593,17 @@ pub const VirtualMachine = struct {
                     self.push(val);
                 },
                 .ListInit => {
-                    const val = self.pop();
+                    const val = self.peekTop();
                     const list = val.asObj().asList();
                     const count = readU16(&ip, frame);
-                    for (0..count) |_| {
-                        try list.prepend(self.runtime_allocator, self.pop());
-                    }
-                    self.push(val);
+                    for (0..count) |i| try list.prepend(self.runtime_allocator, self.peek(i + 1));
+                    self.swapInPlace(val, count);
+                    self.stack_top -= count;
                 },
                 .SomeInit => {
-                    const val = self.pop();
+                    const val = self.peekTop();
                     const obj = try self.runtime_allocator.allocateSome(val);
-                    self.push(value.wrapObj(obj));
+                    self.swapTop(value.wrapObj(obj));
                 },
                 .RecordInit => {
                     var count = readU16(&ip, frame);
