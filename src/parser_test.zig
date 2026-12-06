@@ -958,6 +958,13 @@ test "function literal" {
             ),
         },
         .{
+            .description = "invalid separator",
+            .input =
+            \\(a; b) -> a + b
+            ,
+            .expect_error = true,
+        },
+        .{
             .description = "with grouping",
             .input =
             \\(a, b) -> (
@@ -1242,6 +1249,32 @@ test "grouping" {
             \\(1 2)
             ,
             .expect_error = true,
+        },
+        .{
+            .description = "with semicolons",
+            .input =
+            \\(
+            \\    a = 1;
+            \\    b = 1;
+            \\    a + b
+            \\)
+            ,
+            .expected_expression = t.Grouping(&.{
+                t.Decl("a", t.Int(1)),
+                t.Decl("b", t.Int(1)),
+                t.Binary(t.Ident("a"), .Plus, t.Ident("b")),
+            }),
+        },
+        .{
+            .description = "with semicolons one line",
+            .input =
+            \\( a = 1; b = 1; a + b )
+            ,
+            .expected_expression = t.Grouping(&.{
+                t.Decl("a", t.Int(1)),
+                t.Decl("b", t.Int(1)),
+                t.Binary(t.Ident("a"), .Plus, t.Ident("b")),
+            }),
         },
     };
 

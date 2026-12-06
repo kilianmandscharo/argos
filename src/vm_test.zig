@@ -65,6 +65,13 @@ test "vm" {
             ,
         },
         .{
+            .description = "using one line grouping in declaration",
+            .source =
+            \\a = ( b = 1; b + 1 )
+            \\assert(a == 2)
+            ,
+        },
+        .{
             .description = "using grouping in binary expression and declaration",
             .source =
             \\a = (

@@ -65,6 +65,7 @@ pub const TokenType = enum {
     Elif,
     Else,
 
+    Semicolon,
     NewLine,
     Eof,
 
@@ -200,6 +201,7 @@ pub const Scanner = struct {
             '{' => return self.makeToken(.LBrace),
             '}' => return self.makeToken(.RBrace),
             ',' => return self.makeToken(.Comma),
+            ';' => return self.makeToken(.Semicolon),
             '.' => return self.makeToken(.Dot),
             '+' => return self.makeToken(.Plus),
             '-' => {

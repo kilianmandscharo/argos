@@ -9,3 +9,4 @@
 - rework error messages
 - implement bytes
 - check how native generics are handled
+- if an expression spans multiple lines, the error message has to print all lines

@@ -137,7 +137,13 @@ pub const Parser = struct {
         }
     }
 
-    fn parseSeparated(self: *Parser, T: type, parseFn: *const fn (p: *Parser) anyerror!T, delimiter: scanner.TokenType, end_of_line: ?scanner.TokenType) !std.ArrayList(T) {
+    fn parseSeparated(
+        self: *Parser,
+        T: type,
+        parseFn: *const fn (p: *Parser) anyerror!T,
+        delimiter: scanner.TokenType,
+        end_of_line: ?scanner.TokenType,
+    ) !struct { list: std.ArrayList(T), separator: ?scanner.TokenType } {
         var items: std.ArrayList(T) = .empty;
         var expect_line_end_separator = false;
         var line_end_separator: ?scanner.TokenType = end_of_line;
@@ -155,6 +161,7 @@ pub const Parser = struct {
             if (line_end_separator == null) {
                 if (self.check(.Comma)) line_end_separator = .Comma;
                 if (self.check(.NewLine)) line_end_separator = .NewLine;
+                if (self.check(.Semicolon)) line_end_separator = .Semicolon;
             }
 
             if (line_end_separator) |sep| {
@@ -164,7 +171,7 @@ pub const Parser = struct {
             }
         }
 
-        return items;
+        return .{ .list = items, .separator = line_end_separator };
     }
 
     fn advance(self: *Parser) void {
@@ -274,7 +281,7 @@ fn parseUnary(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Express
 fn parseList(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
     _ = prev_token_type;
     const token = parser.getPrevious();
-    const items = try parser.parseSeparated(
+    const result = try parser.parseSeparated(
         *const ast.Expression,
         struct {
             fn parse(p: *Parser) !*const ast.Expression {
@@ -284,13 +291,13 @@ fn parseList(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expressi
         .RBracket,
         .Comma,
     );
-    return .init(.{ .List = items.items }, .init(token.start, parser.getCurrent().end));
+    return .init(.{ .List = result.list.items }, .init(token.start, parser.getCurrent().end));
 }
 
 fn parseRecord(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
     _ = prev_token_type;
     const token = parser.getPrevious();
-    const entries = try parser.parseSeparated(
+    const result = try parser.parseSeparated(
         ast.RecordItem,
         struct {
             fn parse(p: *Parser) !ast.RecordItem {
@@ -304,13 +311,13 @@ fn parseRecord(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expres
         .RBrace,
         .Comma,
     );
-    std.mem.sort(ast.RecordItem, entries.items, {}, struct {
+    std.mem.sort(ast.RecordItem, result.list.items, {}, struct {
         fn lessThan(ctx: void, a: ast.RecordItem, b: ast.RecordItem) bool {
             _ = ctx;
             return std.mem.lessThan(u8, a.key, b.key);
         }
     }.lessThan);
-    return .init(.{ .Record = entries.items }, .init(token.start, parser.getCurrent().end));
+    return .init(.{ .Record = result.list.items }, .init(token.start, parser.getCurrent().end));
 }
 
 fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
@@ -327,7 +334,7 @@ fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expr
         return .init(.{ .Unit = {} }, .init(token.start, parser.getCurrent().end));
     }
 
-    const expressions = try parser.parseSeparated(
+    const result = try parser.parseSeparated(
         *const ast.Expression,
         struct {
             fn parse(p: *Parser) !*const ast.Expression {
@@ -339,12 +346,16 @@ fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expr
     );
 
     if (parser.match(.Arrow)) {
+        if (result.separator) |separator| {
+            if (separator != .Comma) return parser.errorAt(.init(token.start, parser.getCurrent().end), "expect comma in param list");
+        }
+
         parser.chopNewlines();
         const function_name = if (in_decl) parser.current_decl_name else null;
         const body = try parser.parseExpression();
 
         var params: std.ArrayList(ast.FunctionParam) = .empty;
-        for (expressions.items) |expr| {
+        for (result.list.items) |expr| {
             if (expr.data == .Declaration) {
                 const paramName = expr.data.Declaration.left;
                 const value = expr.data.Declaration.right;
@@ -359,11 +370,8 @@ fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expr
         return .init(.{ .Function = .{ .params = params.items, .body = body, .name = function_name } }, .init(token.start, parser.getCurrent().end));
     }
 
-    if (expressions.items.len == 1) {
-        return expressions.items[0].*;
-    }
-
-    return .init(.{ .Grouping = expressions.items }, .init(token.start, parser.getCurrent().end));
+    if (result.list.items.len == 1) return result.list.items[0].*;
+    return .init(.{ .Grouping = result.list.items }, .init(token.start, parser.getCurrent().end));
 }
 
 fn parseMatch(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expression {
@@ -452,7 +460,7 @@ fn parseDot(parser: *Parser, left: ast.Expression) !ast.Expression {
 }
 
 fn parseCall(parser: *Parser, left: ast.Expression) !ast.Expression {
-    const args = try parser.parseSeparated(
+    const result = try parser.parseSeparated(
         *const ast.Expression,
         struct {
             fn parse(p: *Parser) !*const ast.Expression {
@@ -466,11 +474,11 @@ fn parseCall(parser: *Parser, left: ast.Expression) !ast.Expression {
     const left_owned = try parser.createExpression(left);
 
     if (left.data == .Identifier and std.mem.eql(u8, left.data.Identifier, "Some")) {
-        if (args.items.len != 1) return parser.errorAtPrevious("expect one arg for Some");
-        return .init(.{ .Option = .{ .Some = args.items[0] } }, .init(left.span.start, parser.getCurrent().end));
+        if (result.list.items.len != 1) return parser.errorAtPrevious("expect one arg for Some");
+        return .init(.{ .Option = .{ .Some = result.list.items[0] } }, .init(left.span.start, parser.getCurrent().end));
     }
 
-    return .init(.{ .Call = .{ .function = left_owned, .args = args.items } }, .init(left.span.start, parser.getCurrent().end));
+    return .init(.{ .Call = .{ .function = left_owned, .args = result.list.items } }, .init(left.span.start, parser.getCurrent().end));
 }
 
 fn parseDeclaration(parser: *Parser, left: ast.Expression) !ast.Expression {
@@ -559,6 +567,7 @@ fn getRule(token_type: scanner.TokenType) ParseRule {
         .Eof => .{ .prefix = null, .infix = null, .precedence = null },
         .Cons => .{ .prefix = null, .infix = parseBinary, .precedence = .Cons },
         .Dot => .{ .prefix = null, .infix = parseDot, .precedence = .Access },
+        .Semicolon => .{ .prefix = null, .infix = null, .precedence = null },
     };
 }
 
