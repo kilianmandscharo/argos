@@ -1015,7 +1015,7 @@ test "table" {
         .{
             .description = "init, set and get",
             .source =
-            \\t = table_init()
+            \\t = table()
             \\table_set(t, "foo", 1)
             \\assert(table_get(t, "foo") == Some(1))
             ,
@@ -1023,7 +1023,7 @@ test "table" {
         .{
             .description = "in match",
             .source =
-            \\t = table_init()
+            \\t = table()
             \\foo = match table_get(t, "foo") with
             \\| Some(x) -> x
             \\| None -> 1
@@ -1040,7 +1040,7 @@ test "array" {
         .{
             .description = "init, set, append and get",
             .source =
-            \\a = array_init()
+            \\a = array()
             \\array_append(a, 1)
             \\array_append(a, 8)
             \\array_append(a, 7)

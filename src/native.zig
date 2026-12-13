@@ -568,7 +568,7 @@ pub const natives: []const Native = &.{
         }.getDecl,
     },
     .{
-        .name = "table_init",
+        .name = "table",
         .function = struct {
             fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
                 _ = args;
@@ -717,7 +717,7 @@ pub const natives: []const Native = &.{
         }.getDecl,
     },
     .{
-        .name = "array_init",
+        .name = "array",
         .function = struct {
             fn native(vm: *virtual_machine.VirtualMachine, args: []value.Value) !value.Value {
                 _ = args;

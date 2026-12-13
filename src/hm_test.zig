@@ -665,10 +665,10 @@ test "type checker" {
         .{
             .description = "table",
             .source =
-            \\t1 = table_init()
+            \\t1 = table()
             \\table_set(t1, "foo", 1)
             \\
-            \\t2 = table_init()
+            \\t2 = table()
             \\table_set(t2, 123, 1)
             \\
             \\unwrap(table_get(t1, "foo")) + unwrap(table_get(t2, 123))
@@ -678,7 +678,7 @@ test "type checker" {
         .{
             .description = "invalid key",
             .source =
-            \\t = table_init()
+            \\t = table()
             \\table_set(t, 1.5, "foo")
             ,
             .expected_error = error.MissingInstance,
@@ -686,7 +686,7 @@ test "type checker" {
         .{
             .description = "invalid key type in set",
             .source =
-            \\t = table_init()
+            \\t = table()
             \\table_set(t, "foo", "bar")
             \\table_set(t, 5, "baz")
             ,
@@ -695,7 +695,7 @@ test "type checker" {
         .{
             .description = "invalid value type in set",
             .source =
-            \\t = table_init()
+            \\t = table()
             \\table_set(t, "foo", "bar")
             \\table_set(t, "baz", 5)
             ,
@@ -707,7 +707,7 @@ test "type checker" {
         .{
             .description = "array get",
             .source =
-            \\a = array_init()
+            \\a = array()
             \\array_append(a, 1)
             \\array_get(a, 0)
             ,
@@ -716,12 +716,12 @@ test "type checker" {
         .{
             .description = "polymorphic use",
             .source =
-            \\a = array_init()
+            \\a = array()
             \\array_append(a, 1)
             \\array_get(a, 0)
             \\array_set(a, 0, 2)
             \\
-            \\b = array_init()
+            \\b = array()
             \\array_append(b, "foo")
             \\array_get(b, 0)
             \\array_set(b, 0, "bar")
@@ -731,7 +731,7 @@ test "type checker" {
         .{
             .description = "array set",
             .source =
-            \\a = array_init()
+            \\a = array()
             \\array_append(a, 1)
             \\array_set(a, 0, 2)
             ,
@@ -740,7 +740,7 @@ test "type checker" {
         .{
             .description = "invalid type",
             .source =
-            \\a = array_init()
+            \\a = array()
             \\array_append(a, 1)
             \\array_append(a, "foo")
             ,
