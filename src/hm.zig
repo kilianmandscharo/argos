@@ -927,6 +927,7 @@ pub const TypeChecker = struct {
                     else => return error.InvalidUnaryOperator,
                 }
             },
+            .Postfix => @panic("not implemented"),
             .Binary => |binary| {
                 const lt = try self.infer(env, binary.left);
                 const rt = try self.infer(env, binary.right);

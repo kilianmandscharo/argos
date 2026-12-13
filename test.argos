@@ -1,7 +1,1 @@
-unsorted = array_init()
-
-loop(25, () -> array_append(unsorted, random_int(0, 50)))
-
-array_sort(unsorted, (a, b) -> a < b)
-
-print(unsorted)
+foo()?

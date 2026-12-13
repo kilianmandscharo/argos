@@ -773,6 +773,7 @@ pub const Compiler = struct {
                     else => unreachable,
                 }
             },
+            .Postfix => @panic("not implemented"),
             .Binary => |binary| {
                 try self.compileExpression(binary.left);
 
@@ -999,6 +1000,9 @@ pub const Compiler = struct {
             },
             .Unary => |unary| {
                 return checkTail(function_name, unary.right, false);
+            },
+            .Postfix => |postfix| {
+                return checkTail(function_name, postfix.left, false);
             },
             .Binary => |binary| {
                 return checkTail(function_name, binary.left, false) and

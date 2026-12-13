@@ -73,6 +73,10 @@ pub const Expression = struct {
                 .{ .key = "operator", .value = try JsonValue.create(arena, .{ .String = expr.operator.toString() }) },
                 .{ .key = "right", .value = try expr.right.toObj(arena) },
             }),
+            .Postfix => |expr| try JsonValue.obj(arena, &.{
+                .{ .key = "operator", .value = try JsonValue.create(arena, .{ .String = expr.operator.toString() }) },
+                .{ .key = "left", .value = try expr.left.toObj(arena) },
+            }),
             .Binary => |expr| try JsonValue.obj(arena, &.{
                 .{ .key = "left", .value = try expr.left.toObj(arena) },
                 .{ .key = "operator", .value = try JsonValue.create(arena, .{ .String = expr.operator.toString() }) },
@@ -161,6 +165,18 @@ pub const Expression = struct {
                     }),
                 }
             },
+            .Result => |expr| {
+                switch (expr) {
+                    .Ok => |e| return try JsonValue.obj(arena, &.{
+                        .{ .key = "kind", .value = try JsonValue.create(arena, .{ .String = "Ok" }) },
+                        .{ .key = "value", .value = try e.toObj(arena) },
+                    }),
+                    .Err => |e| return try JsonValue.obj(arena, &.{
+                        .{ .key = "kind", .value = try JsonValue.create(arena, .{ .String = "Err" }) },
+                        .{ .key = "value", .value = try e.toObj(arena) },
+                    }),
+                }
+            },
         };
     }
 };
@@ -175,6 +191,7 @@ pub const ExpressionData = union(enum) {
     Boolean: bool,
     Unary: Unary,
     Binary: Binary,
+    Postfix: Postfix,
     Function: Function,
     Call: Call,
     List: []const *const Expression,
@@ -223,6 +240,11 @@ const Binary = struct {
 const Unary = struct {
     operator: scanner.TokenType,
     right: *const Expression,
+};
+
+const Postfix = struct {
+    operator: scanner.TokenType,
+    left: *const Expression,
 };
 
 pub const Function = struct {

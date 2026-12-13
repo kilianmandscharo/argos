@@ -120,7 +120,6 @@ pub const Parser = struct {
 
             while (self.shouldKeepParsing(precedence)) {
                 self.advance();
-                if (self.check(.Eof)) break;
 
                 const t = self.getPrevious().type;
                 if (getRule(t).infix) |infixFn| {
@@ -129,6 +128,8 @@ pub const Parser = struct {
                     }
                     left = try infixFn(self, left);
                 }
+
+                if (self.check(.Eof)) break;
             }
 
             return left_owned;
@@ -459,6 +460,11 @@ fn parseDot(parser: *Parser, left: ast.Expression) !ast.Expression {
     }
 }
 
+fn parseQuestion(parser: *Parser, left: ast.Expression) !ast.Expression {
+    const operator = parser.getPrevious().type;
+    return .init(.{ .Postfix = .{ .operator = operator, .left = try parser.createExpression(left) } }, .init(left.span.start, parser.getPrevious().end));
+}
+
 fn parseCall(parser: *Parser, left: ast.Expression) !ast.Expression {
     const result = try parser.parseSeparated(
         *const ast.Expression,
@@ -475,20 +481,20 @@ fn parseCall(parser: *Parser, left: ast.Expression) !ast.Expression {
 
     if (left.data == .Identifier and std.mem.eql(u8, left.data.Identifier, "Some")) {
         if (result.list.items.len != 1) return parser.errorAtPrevious("expect one arg for Some");
-        return .init(.{ .Option = .{ .Some = result.list.items[0] } }, .init(left.span.start, parser.getCurrent().end));
+        return .init(.{ .Option = .{ .Some = result.list.items[0] } }, .init(left.span.start, parser.getPrevious().end));
     }
 
     if (left.data == .Identifier and std.mem.eql(u8, left.data.Identifier, "Ok")) {
         if (result.list.items.len != 1) return parser.errorAtPrevious("expect one arg for Ok");
-        return .init(.{ .Result = .{ .Ok = result.list.items[0] } }, .init(left.span.start, parser.getCurrent().end));
+        return .init(.{ .Result = .{ .Ok = result.list.items[0] } }, .init(left.span.start, parser.getPrevious().end));
     }
 
     if (left.data == .Identifier and std.mem.eql(u8, left.data.Identifier, "Err")) {
         if (result.list.items.len != 1) return parser.errorAtPrevious("expect one arg for Err");
-        return .init(.{ .Result = .{ .Err = result.list.items[0] } }, .init(left.span.start, parser.getCurrent().end));
+        return .init(.{ .Result = .{ .Err = result.list.items[0] } }, .init(left.span.start, parser.getPrevious().end));
     }
 
-    return .init(.{ .Call = .{ .function = left_owned, .args = result.list.items } }, .init(left.span.start, parser.getCurrent().end));
+    return .init(.{ .Call = .{ .function = left_owned, .args = result.list.items } }, .init(left.span.start, parser.getPrevious().end));
 }
 
 fn parseDeclaration(parser: *Parser, left: ast.Expression) !ast.Expression {
@@ -578,6 +584,7 @@ fn getRule(token_type: scanner.TokenType) ParseRule {
         .Cons => .{ .prefix = null, .infix = parseBinary, .precedence = .Cons },
         .Dot => .{ .prefix = null, .infix = parseDot, .precedence = .Access },
         .Semicolon => .{ .prefix = null, .infix = null, .precedence = null },
+        .Question => .{ .prefix = null, .infix = parseQuestion, .precedence = .Access },
     };
 }
 

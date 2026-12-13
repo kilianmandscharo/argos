@@ -65,6 +65,7 @@ pub const TokenType = enum {
     Elif,
     Else,
 
+    Question,
     Semicolon,
     NewLine,
     Eof,
@@ -217,6 +218,7 @@ pub const Scanner = struct {
             '<' => return self.scanLess(),
             '>' => return self.scanGreater(),
             '!' => return if (self.match('=')) self.makeToken(.NotEq) else self.makeToken(.Bang),
+            '?' => return self.makeToken(.Question),
             '=' => return if (self.match('=')) self.makeToken(.Eq) else self.makeToken(.Assign),
             ':' => return if (self.match(':')) self.makeToken(.Cons) else self.scannerError("unexpected character"),
             '~' => return self.makeToken(.Tilde),

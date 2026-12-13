@@ -55,6 +55,10 @@ const Test = struct {
         return self.e(.{ .Unary = .{ .operator = op, .right = right } });
     }
 
+    fn Postfix(self: *Test, left: *const ast.Expression, op: scanner.TokenType) *const ast.Expression {
+        return self.e(.{ .Postfix = .{ .operator = op, .left = left } });
+    }
+
     fn Binary(self: *Test, left: *const ast.Expression, op: scanner.TokenType, right: *const ast.Expression) *const ast.Expression {
         return self.e(.{ .Binary = .{ .left = left, .operator = op, .right = right } });
     }
@@ -106,6 +110,8 @@ fn expectTag(expected: anytype, actual: anytype) !void {
 }
 
 fn expectExpression(expected_expr: *const ast.Expression, actual_expr: *const ast.Expression) anyerror!void {
+    std.debug.print("{f} == {f}\n", .{ expected_expr, actual_expr });
+
     const expected = expected_expr.data;
     const actual = actual_expr.data;
 
@@ -130,6 +136,10 @@ fn expectExpression(expected_expr: *const ast.Expression, actual_expr: *const as
         .Unary => |expr| {
             try std.testing.expectEqual(expr.operator, actual.Unary.operator);
             try expectExpression(expr.right, actual.Unary.right);
+        },
+        .Postfix => |expr| {
+            try std.testing.expectEqual(expr.operator, actual.Postfix.operator);
+            try expectExpression(expr.left, actual.Postfix.left);
         },
         .Binary => |expr| {
             try std.testing.expectEqual(expr.operator, actual.Binary.operator);
@@ -364,6 +374,101 @@ test "unary expressions" {
     try test_utils.runTestsWithArena(
         ExpressionTestCase,
         "parse unary expression",
+        &test_cases,
+        runExpressionTest,
+    );
+}
+
+test "postfix expressions" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var t = Test{ .arena = alloc };
+
+    const test_cases = [_]ExpressionTestCase{
+        .{
+            .description = "question mark operator",
+            .input = "foo()?",
+            .expected_expression = t.Postfix(t.Call(t.Ident("foo"), &.{}), .Question),
+        },
+        .{
+            .description = "question mark on plain identifier",
+            .input = "foo?",
+            .expected_expression = t.Postfix(t.Ident("foo"), .Question),
+        },
+        .{
+            .description = "question mark with trailing newline (EOF regression)",
+            .input = "foo()?\n",
+            .expected_expression = t.Postfix(t.Call(t.Ident("foo"), &.{}), .Question),
+        },
+        .{
+            .description = "question mark after call with args",
+            .input = "foo(a, b)?",
+            .expected_expression = t.Postfix(
+                t.Call(t.Ident("foo"), &.{ t.Ident("a"), t.Ident("b") }),
+                .Question,
+            ),
+        },
+        .{
+            .description = "double question mark",
+            .input = "foo()??",
+            .expected_expression = t.Postfix(
+                t.Postfix(t.Call(t.Ident("foo"), &.{}), .Question),
+                .Question,
+            ),
+        },
+        .{
+            .description = "call on question mark result",
+            .input = "foo()?()",
+            .expected_expression = t.Call(
+                t.Postfix(t.Call(t.Ident("foo"), &.{}), .Question),
+                &.{},
+            ),
+        },
+        .{
+            .description = "question mark binds tighter than binary operator",
+            .input = "a + b?",
+            .expected_expression = t.Binary(
+                t.Ident("a"),
+                .Plus,
+                t.Postfix(t.Ident("b"), .Question),
+            ),
+        },
+        .{
+            .description = "question mark binds tighter than prefix operator",
+            .input = "-b?",
+            .expected_expression = t.Unary(
+                .Minus,
+                t.Postfix(t.Ident("b"), .Question),
+            ),
+        },
+        .{
+            .description = "question mark on field access",
+            .input = "a.b?",
+            .expected_expression = t.Postfix(
+                t.Access(t.Ident("a"), "b"),
+                .Question,
+            ),
+        },
+        .{
+            .description = "chained question marks and calls",
+            .input = "foo()?.bar()?",
+            .expected_expression = t.Postfix(
+                t.Call(
+                    t.Access(
+                        t.Postfix(t.Call(t.Ident("foo"), &.{}), .Question),
+                        "bar",
+                    ),
+                    &.{},
+                ),
+                .Question,
+            ),
+        },
+    };
+
+    try test_utils.runTestsWithArena(
+        ExpressionTestCase,
+        "parse postfix expression",
         &test_cases,
         runExpressionTest,
     );
