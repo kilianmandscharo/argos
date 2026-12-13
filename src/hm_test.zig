@@ -806,6 +806,17 @@ test "type checker" {
             ,
             .expected_error = error.CantUnify,
         },
+        .{
+            .description = "do not bind _",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Some(_) -> _ * 2
+            \\    | None -> 0
+            \\foo(Some(1))
+            ,
+            .expected_error = error.UnboundVar,
+        },
     };
 
     const result_test_cases = [_]TypeCheckerTestCase{
@@ -881,6 +892,28 @@ test "type checker" {
             \\foo(Ok("bar"))
             ,
             .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "do not bind _ in ok",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Ok(_) -> _ * 2
+            \\    | Err(_) -> 0
+            \\foo(Ok(1))
+            ,
+            .expected_error = error.UnboundVar,
+        },
+        .{
+            .description = "do not bind _ in err",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Ok(val) -> val * 2
+            \\    | Err(_) -> _ + 0
+            \\foo(Err("foo"))
+            ,
+            .expected_error = error.UnboundVar,
         },
     };
 

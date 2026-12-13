@@ -221,6 +221,10 @@ pub const Compiler = struct {
         });
     }
 
+    fn isDiscard(ident: []const u8) bool {
+        return std.mem.eql(u8, ident, "_");
+    }
+
     pub fn initNativeFunctions(self: *Compiler) !void {
         for (native.natives) |item| {
             try self.globals.put(self.gc_alloc, item.name, try self.runtime_allocator.allocateNative(item.function));
@@ -560,6 +564,19 @@ pub const Compiler = struct {
         try self.emitOp(.Unit);
     }
 
+    fn compileMatchArmWithVar(self: *Compiler, arm: *const ast.MatchArm, name: []const u8) !void {
+        if (!isDiscard(name)) {
+            const currentFunction = self.getFunction();
+            currentFunction.beginScope();
+            try currentFunction.addLocal(name, null);
+            try self.compileExpression(arm.expression);
+            currentFunction.endScope();
+            try currentFunction.cleanupLocals();
+        } else {
+            try self.compileExpression(arm.expression);
+        }
+    }
+
     fn compileMatch(self: *Compiler, match: *const ast.Match) !void {
         try self.compileExpression(match.target);
 
@@ -574,23 +591,6 @@ pub const Compiler = struct {
                 break;
             }
 
-            if (arm.pattern.data == .List and arm.pattern.data.List.len == 0) {
-                try self.emitOp(.IsEmpty);
-                const jump = try self.emitJump(.JumpIfFalse);
-
-                try self.emitOp(.Pop);
-                try self.emitOp(.Pop);
-
-                try self.compileExpression(arm.expression);
-
-                try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
-
-                try self.patchJump(jump);
-                try self.emitOp(.Pop);
-
-                continue;
-            }
-
             if (arm.pattern.data == .Option and arm.pattern.data.Option == .Some) {
                 switch (arm.pattern.data.Option.Some.data) {
                     .Identifier => |name| {
@@ -600,14 +600,7 @@ pub const Compiler = struct {
 
                         try self.emitOp(.Pop);
                         try self.emitOp(.UnwrapOption);
-
-                        const currentFunction = self.getFunction();
-                        currentFunction.beginScope();
-                        try currentFunction.addLocal(name, null);
-                        try self.compileExpression(arm.expression);
-                        currentFunction.endScope();
-                        try currentFunction.cleanupLocals();
-
+                        try self.compileMatchArmWithVar(&arm, name);
                         try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
 
                         try self.patchJump(then_jump);
@@ -637,14 +630,7 @@ pub const Compiler = struct {
 
                         try self.emitOp(.Pop);
                         try self.emitOp(.UnwrapResult);
-
-                        const currentFunction = self.getFunction();
-                        currentFunction.beginScope();
-                        try currentFunction.addLocal(name, null);
-                        try self.compileExpression(arm.expression);
-                        currentFunction.endScope();
-                        try currentFunction.cleanupLocals();
-
+                        try self.compileMatchArmWithVar(&arm, name);
                         try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
 
                         try self.patchJump(then_jump);
@@ -654,6 +640,23 @@ pub const Compiler = struct {
                     },
                     else => {},
                 }
+            }
+
+            if (arm.pattern.data == .List and arm.pattern.data.List.len == 0) {
+                try self.emitOp(.IsEmpty);
+                const jump = try self.emitJump(.JumpIfFalse);
+
+                try self.emitOp(.Pop);
+                try self.emitOp(.Pop);
+
+                try self.compileExpression(arm.expression);
+
+                try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
+
+                try self.patchJump(jump);
+                try self.emitOp(.Pop);
+
+                continue;
             }
 
             if (arm.pattern.data == .Binary and arm.pattern.data.Binary.operator == .Cons) {

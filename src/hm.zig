@@ -778,7 +778,7 @@ pub const TypeChecker = struct {
                             if (e.data == .Identifier) {
                                 const opt_t = try self.option(try self.variable());
                                 try self.unify(target_t, opt_t);
-                                const inner_env = try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(opt_t.Option));
+                                const inner_env = if (isDiscard(e.data.Identifier)) env else try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(opt_t.Option));
                                 try self.unify(try self.infer(inner_env, arm.expression), return_t);
                             } else {
                                 try self.unify(target_t, try self.option(try self.infer(env, e)));
@@ -799,11 +799,11 @@ pub const TypeChecker = struct {
                             if (e.data == .Identifier) {
                                 const result_t = try self.result(try self.variable());
                                 try self.unify(target_t, result_t);
-                                const inner_env = try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(result_t.Result));
+                                const inner_env = if (isDiscard(e.data.Identifier)) env else try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(result_t.Result));
                                 try self.unify(try self.infer(inner_env, arm.expression), return_t);
                             } else {
-                                try self.unify(try self.infer(env, arm.expression), return_t);
                                 try self.unify(target_t, try self.result(try self.infer(env, e)));
+                                try self.unify(try self.infer(env, arm.expression), return_t);
                             }
                         },
                         .Err => |e| {
@@ -811,7 +811,7 @@ pub const TypeChecker = struct {
                             if (e.data == .Identifier) {
                                 const result_t = try self.result(try self.variable());
                                 try self.unify(target_t, result_t);
-                                const inner_env = try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(result_t.Result));
+                                const inner_env = if (isDiscard(e.data.Identifier)) env else try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(result_t.Result));
                                 try self.unify(try self.infer(inner_env, arm.expression), return_t);
                             } else {
                                 self.unify(try self.infer(env, e), c(.String)) catch |err| {
