@@ -478,6 +478,16 @@ fn parseCall(parser: *Parser, left: ast.Expression) !ast.Expression {
         return .init(.{ .Option = .{ .Some = result.list.items[0] } }, .init(left.span.start, parser.getCurrent().end));
     }
 
+    if (left.data == .Identifier and std.mem.eql(u8, left.data.Identifier, "Ok")) {
+        if (result.list.items.len != 1) return parser.errorAtPrevious("expect one arg for Ok");
+        return .init(.{ .Result = .{ .Ok = result.list.items[0] } }, .init(left.span.start, parser.getCurrent().end));
+    }
+
+    if (left.data == .Identifier and std.mem.eql(u8, left.data.Identifier, "Err")) {
+        if (result.list.items.len != 1) return parser.errorAtPrevious("expect one arg for Err");
+        return .init(.{ .Result = .{ .Err = result.list.items[0] } }, .init(left.span.start, parser.getCurrent().end));
+    }
+
     return .init(.{ .Call = .{ .function = left_owned, .args = result.list.items } }, .init(left.span.start, parser.getCurrent().end));
 }
 

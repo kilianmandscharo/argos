@@ -43,6 +43,7 @@ fn expectType(expected_t: *const hm.Type, actual_t: *const hm.Type) !void {
             try expectType(t.value, actual.Table.value);
         },
         .Option => |o| try expectType(o, actual.Option),
+        .Result => |r| try expectType(r, actual.Result),
     }
 }
 
@@ -80,6 +81,12 @@ fn optionType(arena: std.mem.Allocator, o_type: *const hm.Type) !*const hm.Type 
     return t;
 }
 
+fn resultType(arena: std.mem.Allocator, r_type: *const hm.Type) !*const hm.Type {
+    const t = try arena.create(hm.Type);
+    t.* = .{ .Result = r_type };
+    return t;
+}
+
 fn recordType(arena: std.mem.Allocator, entries: []const hm.RecordEntry) !*const hm.Type {
     const t = try arena.create(hm.Type);
     t.* = .{ .Record = entries };
@@ -105,7 +112,7 @@ const TypeCheckerTestCase = struct {
     description: []const u8,
     source: []const u8,
     expected: ?*const hm.Type = null,
-    expect_error: ?anyerror = null,
+    expected_error: ?anyerror = null,
 };
 
 const runTypeCheckerTest = struct {
@@ -124,7 +131,7 @@ const runTypeCheckerTest = struct {
         var checker = hm.TypeChecker.init(arena.allocator(), &script_context);
         defer checker.deinit();
         const result = checker.checkTypes(ast);
-        if (test_case.expect_error) |err| {
+        if (test_case.expected_error) |err| {
             try std.testing.expectError(err, result);
         } else {
             const unwrapped = try result;
@@ -143,109 +150,109 @@ test "type checker" {
     const unary_test_cases = [_]TypeCheckerTestCase{
         .{ .description = "minus integer", .source = "-5", .expected = c(.Integer) },
         .{ .description = "minus float", .source = "-5.6", .expected = c(.Float) },
-        .{ .description = "minus invalid type", .source = "-true", .expect_error = error.MissingInstance },
+        .{ .description = "minus invalid type", .source = "-true", .expected_error = error.MissingInstance },
         .{ .description = "minus constrain", .source = "(x) -> -x", .expected = try unarySame(alloc, .initMany(&.{.Num})) },
 
         .{ .description = "bang", .source = "!true", .expected = c(.Boolean) },
-        .{ .description = "bang invalid", .source = "!5", .expect_error = error.CantUnify },
+        .{ .description = "bang invalid", .source = "!5", .expected_error = error.CantUnify },
 
         .{ .description = "tilde", .source = "~5", .expected = c(.Integer) },
-        .{ .description = "tilde invalid", .source = "~1.2", .expect_error = error.CantUnify },
+        .{ .description = "tilde invalid", .source = "~1.2", .expected_error = error.CantUnify },
     };
 
     const binary_test_cases = [_]TypeCheckerTestCase{
         .{ .description = "plus integer", .source = "1 + 1", .expected = c(.Integer) },
         .{ .description = "plus float", .source = "1.0 + 1.0", .expected = c(.Float) },
         .{ .description = "plus string", .source = "\"foo\" + \"bar\"", .expected = c(.String) },
-        .{ .description = "plus invalid", .source = "1 + 1.2", .expect_error = error.CantUnify },
+        .{ .description = "plus invalid", .source = "1 + 1.2", .expected_error = error.CantUnify },
         .{ .description = "plus constrain", .source = "(a, b) -> a + b", .expected = try binarySame(alloc, .initMany(&.{.Plus})) },
 
         .{ .description = "minus integer", .source = "1 - 1", .expected = c(.Integer) },
         .{ .description = "minus float", .source = "1.0 - 1.0", .expected = c(.Float) },
-        .{ .description = "minus mismatch", .source = "1 - 1.2", .expect_error = error.CantUnify },
-        .{ .description = "minus invalid type", .source = "\"a\" - \"b\"", .expect_error = error.MissingInstance },
+        .{ .description = "minus mismatch", .source = "1 - 1.2", .expected_error = error.CantUnify },
+        .{ .description = "minus invalid type", .source = "\"a\" - \"b\"", .expected_error = error.MissingInstance },
         .{ .description = "minus constrain", .source = "(a, b) -> a - b", .expected = try binarySame(alloc, .initMany(&.{.Num})) },
 
         .{ .description = "multiply integer", .source = "2 * 3", .expected = c(.Integer) },
         .{ .description = "multiply float", .source = "2.0 * 3.0", .expected = c(.Float) },
-        .{ .description = "multiply mismatch", .source = "2 * 3.0", .expect_error = error.CantUnify },
-        .{ .description = "multiply invalid type", .source = "true * false", .expect_error = error.MissingInstance },
+        .{ .description = "multiply mismatch", .source = "2 * 3.0", .expected_error = error.CantUnify },
+        .{ .description = "multiply invalid type", .source = "true * false", .expected_error = error.MissingInstance },
         .{ .description = "multiply constrain", .source = "(a, b) -> a * b", .expected = try binarySame(alloc, .initMany(&.{.Num})) },
 
         .{ .description = "divide integer", .source = "6 / 3", .expected = c(.Integer) },
         .{ .description = "divide float", .source = "6.0 / 3.0", .expected = c(.Float) },
-        .{ .description = "divide mismatch", .source = "6 / 3.0", .expect_error = error.CantUnify },
-        .{ .description = "divide invalid type", .source = "\"a\" / \"b\"", .expect_error = error.MissingInstance },
+        .{ .description = "divide mismatch", .source = "6 / 3.0", .expected_error = error.CantUnify },
+        .{ .description = "divide invalid type", .source = "\"a\" / \"b\"", .expected_error = error.MissingInstance },
         .{ .description = "divide constrain", .source = "(a, b) -> a / b", .expected = try binarySame(alloc, .initMany(&.{.Num})) },
 
         .{ .description = "modulo integer", .source = "7 % 3", .expected = c(.Integer) },
         .{ .description = "modulo float", .source = "7.0 % 3.0", .expected = c(.Float) }, // drop if % is integer-only
-        .{ .description = "modulo mismatch", .source = "7 % 3.0", .expect_error = error.CantUnify },
-        .{ .description = "modulo invalid type", .source = "\"a\" % \"b\"", .expect_error = error.MissingInstance },
+        .{ .description = "modulo mismatch", .source = "7 % 3.0", .expected_error = error.CantUnify },
+        .{ .description = "modulo invalid type", .source = "\"a\" % \"b\"", .expected_error = error.MissingInstance },
         .{ .description = "modulo constrain", .source = "(a, b) -> a % b", .expected = try binarySame(alloc, .initMany(&.{.Num})) },
 
         .{ .description = "eq integer", .source = "1 == 1", .expected = c(.Boolean) },
         .{ .description = "eq float", .source = "1.0 == 1.0", .expected = c(.Boolean) },
         .{ .description = "eq string", .source = "\"a\" == \"a\"", .expected = c(.Boolean) },
         .{ .description = "eq boolean", .source = "true == false", .expected = c(.Boolean) },
-        .{ .description = "eq mismatch", .source = "1 == \"a\"", .expect_error = error.CantUnify },
+        .{ .description = "eq mismatch", .source = "1 == \"a\"", .expected_error = error.CantUnify },
         .{ .description = "eq constrain", .source = "(a, b) -> a == b", .expected = try binaryTo(alloc, .initMany(&.{}), c(.Boolean)) },
 
         .{ .description = "not eq integer", .source = "1 != 2", .expected = c(.Boolean) },
         .{ .description = "not eq string", .source = "\"a\" != \"b\"", .expected = c(.Boolean) },
         .{ .description = "not eq boolean", .source = "true != false", .expected = c(.Boolean) },
-        .{ .description = "not eq mismatch", .source = "1 != true", .expect_error = error.CantUnify },
+        .{ .description = "not eq mismatch", .source = "1 != true", .expected_error = error.CantUnify },
         .{ .description = "not eq constrain", .source = "(a, b) -> a != b", .expected = try binaryTo(alloc, .initMany(&.{}), c(.Boolean)) },
 
         .{ .description = "gt integer", .source = "2 > 1", .expected = c(.Boolean) },
         .{ .description = "gt float", .source = "2.0 > 1.0", .expected = c(.Boolean) },
-        .{ .description = "gt mismatch", .source = "2 > 1.0", .expect_error = error.CantUnify },
+        .{ .description = "gt mismatch", .source = "2 > 1.0", .expected_error = error.CantUnify },
         .{ .description = "gt constrain", .source = "(a, b) -> a > b", .expected = try binaryTo(alloc, .initMany(&.{.Ord}), c(.Boolean)) },
 
         .{ .description = "gt or eq integer", .source = "2 >= 1", .expected = c(.Boolean) },
         .{ .description = "gt or eq float", .source = "2.0 >= 1.0", .expected = c(.Boolean) },
-        .{ .description = "gt or eq mismatch", .source = "2 >= 1.0", .expect_error = error.CantUnify },
+        .{ .description = "gt or eq mismatch", .source = "2 >= 1.0", .expected_error = error.CantUnify },
         .{ .description = "gt or eq constrain", .source = "(a, b) -> a >= b", .expected = try binaryTo(alloc, .initMany(&.{.Ord}), c(.Boolean)) },
 
         .{ .description = "lt integer", .source = "1 < 2", .expected = c(.Boolean) },
         .{ .description = "lt float", .source = "1.0 < 2.0", .expected = c(.Boolean) },
-        .{ .description = "lt mismatch", .source = "1 < 2.0", .expect_error = error.CantUnify },
+        .{ .description = "lt mismatch", .source = "1 < 2.0", .expected_error = error.CantUnify },
         .{ .description = "lt constrain", .source = "(a, b) -> a < b", .expected = try binaryTo(alloc, .initMany(&.{.Ord}), c(.Boolean)) },
 
         .{ .description = "lt or eq integer", .source = "1 <= 2", .expected = c(.Boolean) },
         .{ .description = "lt or eq float", .source = "1.0 <= 2.0", .expected = c(.Boolean) },
-        .{ .description = "lt or eq mismatch", .source = "1 <= 2.0", .expect_error = error.CantUnify },
+        .{ .description = "lt or eq mismatch", .source = "1 <= 2.0", .expected_error = error.CantUnify },
         .{ .description = "lt or eq constrain", .source = "(a, b) -> a <= b", .expected = try binaryTo(alloc, .initMany(&.{.Ord}), c(.Boolean)) },
 
         .{ .description = "and booleans", .source = "true and false", .expected = c(.Boolean) },
-        .{ .description = "and left invalid", .source = "1 and true", .expect_error = error.CantUnify },
-        .{ .description = "and right invalid", .source = "true and 1", .expect_error = error.CantUnify },
+        .{ .description = "and left invalid", .source = "1 and true", .expected_error = error.CantUnify },
+        .{ .description = "and right invalid", .source = "true and 1", .expected_error = error.CantUnify },
         .{ .description = "and pins parameters", .source = "(a, b) -> a and b", .expected = try funcType(alloc, &.{ c(.Boolean), c(.Boolean) }, c(.Boolean)) },
 
         .{ .description = "or booleans", .source = "true or false", .expected = c(.Boolean) },
-        .{ .description = "or left invalid", .source = "1 or true", .expect_error = error.CantUnify },
-        .{ .description = "or right invalid", .source = "true or 1", .expect_error = error.CantUnify },
+        .{ .description = "or left invalid", .source = "1 or true", .expected_error = error.CantUnify },
+        .{ .description = "or right invalid", .source = "true or 1", .expected_error = error.CantUnify },
         .{ .description = "or pins parameters", .source = "(a, b) -> a or b", .expected = try funcType(alloc, &.{ c(.Boolean), c(.Boolean) }, c(.Boolean)) },
 
         .{ .description = "bit and", .source = "6 & 3", .expected = c(.Integer) },
-        .{ .description = "bit and float", .source = "6.0 & 3.0", .expect_error = error.CantUnify },
-        .{ .description = "bit and mismatch", .source = "6 & true", .expect_error = error.CantUnify },
+        .{ .description = "bit and float", .source = "6.0 & 3.0", .expected_error = error.CantUnify },
+        .{ .description = "bit and mismatch", .source = "6 & true", .expected_error = error.CantUnify },
         .{ .description = "bit and pins parameters", .source = "(a, b) -> a & b", .expected = try funcType(alloc, &.{ c(.Integer), c(.Integer) }, c(.Integer)) },
 
         .{ .description = "bit or", .source = "6 | 3", .expected = c(.Integer) },
-        .{ .description = "bit or float", .source = "6.0 | 3.0", .expect_error = error.CantUnify },
+        .{ .description = "bit or float", .source = "6.0 | 3.0", .expected_error = error.CantUnify },
         .{ .description = "bit or pins parameters", .source = "(a, b) -> a | b", .expected = try funcType(alloc, &.{ c(.Integer), c(.Integer) }, c(.Integer)) },
 
         .{ .description = "bit xor", .source = "6 ^ 3", .expected = c(.Integer) },
-        .{ .description = "bit xor float", .source = "6.0 ^ 3.0", .expect_error = error.CantUnify },
+        .{ .description = "bit xor float", .source = "6.0 ^ 3.0", .expected_error = error.CantUnify },
         .{ .description = "bit xor pins parameters", .source = "(a, b) -> a ^ b", .expected = try funcType(alloc, &.{ c(.Integer), c(.Integer) }, c(.Integer)) },
 
         .{ .description = "left shift", .source = "1 << 3", .expected = c(.Integer) },
-        .{ .description = "left shift float", .source = "1.0 << 3", .expect_error = error.CantUnify },
+        .{ .description = "left shift float", .source = "1.0 << 3", .expected_error = error.CantUnify },
         .{ .description = "left shift pins parameters", .source = "(a, b) -> a << b", .expected = try funcType(alloc, &.{ c(.Integer), c(.Integer) }, c(.Integer)) },
 
         .{ .description = "right shift", .source = "8 >> 1", .expected = c(.Integer) },
-        .{ .description = "right shift float", .source = "8.0 >> 1", .expect_error = error.CantUnify },
+        .{ .description = "right shift float", .source = "8.0 >> 1", .expected_error = error.CantUnify },
         .{ .description = "right shift pins parameters", .source = "(a, b) -> a >> b", .expected = try funcType(alloc, &.{ c(.Integer), c(.Integer) }, c(.Integer)) },
     };
 
@@ -253,7 +260,7 @@ test "type checker" {
         .{ .description = "list empty", .source = "[]", .expected = try listType(alloc, try varType(alloc, .empty)) },
         .{ .description = "list integer", .source = "[1, 2]", .expected = try listType(alloc, c(.Integer)) },
         .{ .description = "list cons integer", .source = "1 :: []", .expected = try listType(alloc, c(.Integer)) },
-        .{ .description = "list cons invalid", .source = "1 :: [1.2]", .expect_error = error.CantUnify },
+        .{ .description = "list cons invalid", .source = "1 :: [1.2]", .expected_error = error.CantUnify },
         .{
             .description = "list cons invalid with decl",
             .source =
@@ -261,20 +268,20 @@ test "type checker" {
             \\b = 1 :: a
             \\c = "foo" :: b
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
     };
 
     const if_test_cases = [_]TypeCheckerTestCase{
         .{ .description = "if else integer", .source = "if true then 1 else 2", .expected = c(.Integer) },
-        .{ .description = "if else mismatch", .source = "if true then 1 else \"a\"", .expect_error = error.CantUnify },
-        .{ .description = "if non-boolean condition", .source = "if 1 then 1 else 2", .expect_error = error.CantUnify },
-        .{ .description = "if without else", .source = "if true then 1", .expect_error = error.CantUnify },
+        .{ .description = "if else mismatch", .source = "if true then 1 else \"a\"", .expected_error = error.CantUnify },
+        .{ .description = "if non-boolean condition", .source = "if 1 then 1 else 2", .expected_error = error.CantUnify },
+        .{ .description = "if without else", .source = "if true then 1", .expected_error = error.CantUnify },
         .{ .description = "if without else unit", .source = "if true then ()", .expected = c(.Unit) },
         .{ .description = "elif chain", .source = "if false then 1 elif true then 2 else 3", .expected = c(.Integer) },
-        .{ .description = "elif mismatch", .source = "if false then 1 elif true then \"a\" else 3", .expect_error = error.CantUnify },
-        .{ .description = "elif non-boolean condition", .source = "if false then 1 elif 2 then 3 else 4", .expect_error = error.CantUnify },
-        .{ .description = "elif without else", .source = "if false then 1 elif true then 2", .expect_error = error.CantUnify },
+        .{ .description = "elif mismatch", .source = "if false then 1 elif true then \"a\" else 3", .expected_error = error.CantUnify },
+        .{ .description = "elif non-boolean condition", .source = "if false then 1 elif 2 then 3 else 4", .expected_error = error.CantUnify },
+        .{ .description = "elif without else", .source = "if false then 1 elif true then 2", .expected_error = error.CantUnify },
         .{ .description = "if pins parameter", .source = "(a) -> if a then 1 else 2", .expected = try funcType(alloc, &.{c(.Boolean)}, c(.Integer)) },
     };
 
@@ -307,7 +314,7 @@ test "type checker" {
             \\| 1.1 -> "bar"
             \\| _ -> "baz"
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
         .{
             .description = "match error result mismatch",
@@ -317,7 +324,7 @@ test "type checker" {
             \\| 1 -> 2
             \\| _ -> "baz"
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
         .{
             .description = "match list",
@@ -432,7 +439,7 @@ test "type checker" {
             \\)
             \\foo((a, b) -> a + b)
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
         .{
             .description = "too many args",
@@ -440,7 +447,7 @@ test "type checker" {
             \\foo = () -> 1 + 2
             \\foo(5)
             ,
-            .expect_error = error.ArityMismatch,
+            .expected_error = error.ArityMismatch,
         },
         .{
             .description = "too few args",
@@ -448,14 +455,14 @@ test "type checker" {
             \\foo = (a) -> a + 2
             \\foo()
             ,
-            .expect_error = error.ArityMismatch,
+            .expected_error = error.ArityMismatch,
         },
         .{
             .description = "default param before positional param",
             .source =
             \\foo = (a=1, b) -> a + 2
             ,
-            .expect_error = error.DefaultBeforeRequiredParam,
+            .expected_error = error.DefaultBeforeRequiredParam,
         },
         .{
             .description = "invalid type in default param",
@@ -463,7 +470,7 @@ test "type checker" {
             \\default = 1
             \\foo = (a=default) -> a + 2
             ,
-            .expect_error = error.NotSupportedInDefaultParam,
+            .expected_error = error.NotSupportedInDefaultParam,
         },
         .{
             .description = "with default param",
@@ -487,7 +494,7 @@ test "type checker" {
             \\foo = (a=1) -> a + 2
             \\foo(5.5)
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
         .{
             .description = "with multiple default params",
@@ -545,7 +552,7 @@ test "type checker" {
             .source =
             \\print(foo)
             ,
-            .expect_error = error.UnboundVar,
+            .expected_error = error.UnboundVar,
         },
         .{
             .description = "declaration in function does not leak",
@@ -553,7 +560,7 @@ test "type checker" {
             \\foo = () -> bar = 1
             \\print(bar)
             ,
-            .expect_error = error.UnboundVar,
+            .expected_error = error.UnboundVar,
         },
         .{
             .description = "declaration in function grouping does not leak",
@@ -564,7 +571,7 @@ test "type checker" {
             \\)
             \\print(bar)
             ,
-            .expect_error = error.UnboundVar,
+            .expected_error = error.UnboundVar,
         },
         .{
             .description = "declaration in grouping does not leak",
@@ -575,7 +582,7 @@ test "type checker" {
             \\)
             \\print(bar)
             ,
-            .expect_error = error.UnboundVar,
+            .expected_error = error.UnboundVar,
         },
     };
 
@@ -632,7 +639,7 @@ test "type checker" {
             \\foo = (r) -> r.a + r.b
             \\foo({ a = 1, b = 2.0 })
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
         .{
             .description = "missing field",
@@ -640,7 +647,7 @@ test "type checker" {
             \\foo = (r) -> r.a + r.b
             \\foo({ a = 1 })
             ,
-            .expect_error = error.FieldNotFound,
+            .expected_error = error.FieldNotFound,
         },
         .{
             .description = "multiple calls with different records",
@@ -674,7 +681,7 @@ test "type checker" {
             \\t = table_init()
             \\table_set(t, 1.5, "foo")
             ,
-            .expect_error = error.MissingInstance,
+            .expected_error = error.MissingInstance,
         },
         .{
             .description = "invalid key type in set",
@@ -683,7 +690,7 @@ test "type checker" {
             \\table_set(t, "foo", "bar")
             \\table_set(t, 5, "baz")
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
         .{
             .description = "invalid value type in set",
@@ -692,7 +699,7 @@ test "type checker" {
             \\table_set(t, "foo", "bar")
             \\table_set(t, "baz", 5)
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
     };
 
@@ -737,7 +744,7 @@ test "type checker" {
             \\array_append(a, 1)
             \\array_append(a, "foo")
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
         },
     };
 
@@ -797,7 +804,83 @@ test "type checker" {
             \\    | None -> 0
             \\foo(Some("bar"))
             ,
-            .expect_error = error.CantUnify,
+            .expected_error = error.CantUnify,
+        },
+    };
+
+    const result_test_cases = [_]TypeCheckerTestCase{
+        .{
+            .description = "ok",
+            .source =
+            \\Ok(5)
+            ,
+            .expected = try resultType(alloc, c(.Integer)),
+        },
+        .{
+            .description = "invalid err",
+            .source =
+            \\Err(5)
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "invalid err in match",
+            .source =
+            \\match Err("foo") with
+            \\| Ok(x) -> 1
+            \\| Err(1) -> 0
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "as return type",
+            .source =
+            \\foo = (x) -> if x == 0 then Err("foo") else Ok("bar")
+            \\foo(10)
+            ,
+            .expected = try resultType(alloc, c(.String)),
+        },
+        .{
+            .description = "in match",
+            .source =
+            \\match Ok(5) with
+            \\| Ok(x) -> x + 2
+            \\| Err("foo") -> 0
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "in match as return type ok",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Ok(foo) -> foo * 2
+            \\    | Err(_) -> 0
+            \\foo(Ok(5))
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "in match as return type err",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Ok(foo) -> foo * 2
+            \\    | Err(_) -> 0
+            \\foo(Err("foo"))
+            ,
+            .expected = c(.Integer),
+        },
+        .{
+            .description = "in match as return type invalid",
+            .source =
+            \\foo = (x) ->
+            \\    match x with
+            \\    | Ok(foo) -> foo * 2
+            \\    | Err(_) -> 0
+            \\foo(Ok("bar"))
+            ,
+            .expected_error = error.CantUnify,
         },
     };
 
@@ -812,4 +895,5 @@ test "type checker" {
     try test_utils.runTests(TypeCheckerTestCase, "evaluate table checks", &table_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate array checks", &array_test_cases, runTypeCheckerTest);
     try test_utils.runTests(TypeCheckerTestCase, "evaluate option checks", &option_test_cases, runTypeCheckerTest);
+    try test_utils.runTests(TypeCheckerTestCase, "evaluate result checks", &result_test_cases, runTypeCheckerTest);
 }

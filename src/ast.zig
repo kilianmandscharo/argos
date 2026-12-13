@@ -184,11 +184,17 @@ pub const ExpressionData = union(enum) {
     Access: Access,
     Unit,
     Option: Option,
+    Result: Result,
 };
 
 pub const Option = union(enum) {
     Some: *const Expression,
     None,
+};
+
+pub const Result = union(enum) {
+    Ok: *const Expression,
+    Err: *const Expression,
 };
 
 pub const Access = struct {

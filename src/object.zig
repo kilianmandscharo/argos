@@ -12,7 +12,7 @@ fn logDebug(comptime fmt: []const u8, args: anytype) void {
     });
 }
 
-pub const ObjType = enum { String, Function, NativeFn, Closure, Upvalue, List, ListItem, Record, Array, Table, Some };
+pub const ObjType = enum { String, Function, NativeFn, Closure, Upvalue, List, ListItem, Record, Array, Table, Some, Result };
 
 pub const Obj = struct {
     type: ObjType,
@@ -39,6 +39,7 @@ pub const Obj = struct {
             .Array => try self.asArray().format(writer),
             .Table => try self.asTable().format(writer),
             .Some => try self.asSome().format(writer),
+            .Result => try self.asResult().format(writer),
         }
     }
 
@@ -58,27 +59,15 @@ pub const Obj = struct {
                 function_obj.chunk.deinit(gc_alloc);
                 gc_alloc.destroy(function_obj);
             },
-            .NativeFn => {
-                const native_obj = self.asNative();
-                gc_alloc.destroy(native_obj);
-            },
+            .NativeFn => gc_alloc.destroy(self.asNative()),
             .Closure => {
                 const closure_obj = self.asClosure();
                 gc_alloc.free(closure_obj.upvalues);
                 gc_alloc.destroy(closure_obj);
             },
-            .Upvalue => {
-                const upvalue_obj = self.asUpvalue();
-                gc_alloc.destroy(upvalue_obj);
-            },
-            .List => {
-                const list_obj = self.asList();
-                gc_alloc.destroy(list_obj);
-            },
-            .ListItem => {
-                const list_item_obj = self.asListItem();
-                gc_alloc.destroy(list_item_obj);
-            },
+            .Upvalue => gc_alloc.destroy(self.asUpvalue()),
+            .List => gc_alloc.destroy(self.asList()),
+            .ListItem => gc_alloc.destroy(self.asListItem()),
             .Record => {
                 const record_obj = self.asRecord();
                 gc_alloc.free(record_obj.fields);
@@ -94,10 +83,8 @@ pub const Obj = struct {
                 table_obj.data.deinit(gc_alloc);
                 gc_alloc.destroy(table_obj);
             },
-            .Some => {
-                const option_obj = self.asSome();
-                gc_alloc.destroy(option_obj);
-            },
+            .Some => gc_alloc.destroy(self.asSome()),
+            .Result => gc_alloc.destroy(self.asResult()),
         }
     }
 
@@ -142,6 +129,10 @@ pub const Obj = struct {
     }
 
     pub inline fn asSome(self: *@This()) *ObjSome {
+        return @alignCast(@fieldParentPtr("obj", self));
+    }
+
+    pub inline fn asResult(self: *@This()) *ObjResult {
         return @alignCast(@fieldParentPtr("obj", self));
     }
 };
@@ -408,5 +399,22 @@ pub const ObjSome = struct {
 
     pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("Some({f})", .{self.value});
+    }
+};
+
+pub const ObjResult = struct {
+    pub const KIND = ObjType.Result;
+
+    obj: Obj = undefined,
+    value: union(enum) {
+        Ok: value.Value,
+        Err: *ObjString,
+    },
+
+    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        switch (self.value) {
+            .Ok => |val| try writer.print("Ok({f})", .{val}),
+            .Err => |s| try writer.print("Err(\"{f}\")", .{s}),
+        }
     }
 };

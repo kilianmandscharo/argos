@@ -599,7 +599,44 @@ pub const Compiler = struct {
                         const then_jump = try self.emitJump(.JumpIfEq);
 
                         try self.emitOp(.Pop);
-                        try self.emitOp(.Unwrap);
+                        try self.emitOp(.UnwrapOption);
+
+                        const currentFunction = self.getFunction();
+                        currentFunction.beginScope();
+                        try currentFunction.addLocal(name, null);
+                        try self.compileExpression(arm.expression);
+                        currentFunction.endScope();
+                        try currentFunction.cleanupLocals();
+
+                        try end_jumps.append(self.scratch(), try self.emitJump(.Jump));
+
+                        try self.patchJump(then_jump);
+                        try self.emitOp(.Pop);
+
+                        continue;
+                    },
+                    else => {},
+                }
+            }
+
+            if (arm.pattern.data == .Result) {
+                const isOk = arm.pattern.data.Result == .Ok;
+                const expr = switch (arm.pattern.data.Result) {
+                    .Ok => |e| e,
+                    .Err => |e| e,
+                };
+                switch (expr.data) {
+                    .Identifier => |name| {
+                        if (isOk) {
+                            try self.emitOp(.IsOk);
+                        } else {
+                            try self.emitOpCodes(.IsOk, .Not);
+                        }
+
+                        const then_jump = try self.emitJump(.JumpIfFalse);
+
+                        try self.emitOp(.Pop);
+                        try self.emitOp(.UnwrapResult);
 
                         const currentFunction = self.getFunction();
                         currentFunction.beginScope();
@@ -909,11 +946,21 @@ pub const Compiler = struct {
                     .None => try self.emitConstant(value.valueNone()),
                 }
             },
+            .Result => |res| {
+                switch (res) {
+                    .Ok => |e| {
+                        try self.compileExpression(e);
+                        try self.emitOp(.OkInit);
+                    },
+                    .Err => |e| {
+                        try self.compileExpression(e);
+                        try self.emitOp(.ErrInit);
+                    },
+                }
+            },
         }
 
-        if (comptime constants.debug_compiler) {
-            self.debug_indent -= 1;
-        }
+        if (comptime constants.debug_compiler) self.debug_indent -= 1;
     }
 
     pub fn isRecursiveCall(function: *const Function, call: *const ast.Call) bool {
@@ -991,6 +1038,10 @@ pub const Compiler = struct {
             .Option => |option| return switch (option) {
                 .Some => |e| checkTail(function_name, e, false),
                 .None => true,
+            },
+            .Result => |res| return switch (res) {
+                .Ok => |e| checkTail(function_name, e, false),
+                .Err => |e| checkTail(function_name, e, false),
             },
             .Record => |record| {
                 for (record) |field| if (!checkTail(function_name, field.value, in_tail)) return false;

@@ -90,6 +90,15 @@ const Test = struct {
     fn None(self: *Test) *const ast.Expression {
         return self.e(.{ .Option = .{ .None = {} } });
     }
+
+    fn Ok(self: *Test, expr: *const ast.Expression) *const ast.Expression {
+        return self.e(.{ .Result = .{ .Ok = expr } });
+    }
+
+    fn Err(self: *Test, msg: []const u8) *const ast.Expression {
+        const s = self.String(msg);
+        return self.e(.{ .Result = .{ .Err = s } });
+    }
 };
 
 fn expectTag(expected: anytype, actual: anytype) !void {
@@ -204,6 +213,12 @@ fn expectExpression(expected_expr: *const ast.Expression, actual_expr: *const as
             switch (expr) {
                 .Some => |e| try expectExpression(e, actual.Option.Some),
                 .None => try expectTag(expr, actual.Option),
+            }
+        },
+        .Result => |expr| {
+            switch (expr) {
+                .Ok => |e| try expectExpression(e, actual.Result.Ok),
+                .Err => |e| try expectExpression(e, actual.Result.Err),
             }
         },
     }
@@ -1364,6 +1379,37 @@ test "option" {
     try test_utils.runTestsWithArena(
         ExpressionTestCase,
         "parse option",
+        &test_cases,
+        runExpressionTest,
+    );
+}
+
+test "result" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var t = Test{ .arena = alloc };
+
+    const test_cases = [_]ExpressionTestCase{
+        .{
+            .description = "ok",
+            .input =
+            \\Ok(1)
+            ,
+            .expected_expression = t.Ok(t.Int(1)),
+        },
+        .{
+            .description = "err",
+            .input =
+            \\Err("foo")
+            ,
+            .expected_expression = t.Err("foo"),
+        },
+    };
+
+    try test_utils.runTestsWithArena(
+        ExpressionTestCase,
+        "parse result",
         &test_cases,
         runExpressionTest,
     );

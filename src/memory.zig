@@ -194,6 +194,18 @@ pub const RuntimeAllocator = struct {
         return &option.obj;
     }
 
+    pub fn allocateOk(self: *RuntimeAllocator, val: value.Value) !*object.Obj {
+        const result = try self.allocateObject(object.ObjResult);
+        result.value = .{ .Ok = val };
+        return &result.obj;
+    }
+
+    pub fn allocateErr(self: *RuntimeAllocator, val: *object.ObjString) !*object.Obj {
+        const result = try self.allocateObject(object.ObjResult);
+        result.value = .{ .Err = val };
+        return &result.obj;
+    }
+
     pub fn allocateString(self: *RuntimeAllocator, chars: []const u8, interned: bool, hash: u64, hash_valid: bool) !*object.Obj {
         const owned = try self.allocateObject(object.ObjString);
         owned.chars = chars;
@@ -323,6 +335,12 @@ pub const RuntimeAllocator = struct {
             },
             .Some => {
                 try self.markValue(obj.asSome().value);
+            },
+            .Result => {
+                switch (obj.asResult().value) {
+                    .Ok => |val| try self.markValue(val),
+                    .Err => |s| try self.markObject(&s.obj),
+                }
             },
             .Table => {
                 var it = obj.asTable().data.iterator();

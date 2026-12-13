@@ -1087,3 +1087,37 @@ test "option" {
 
     try test_utils.runTests(TestCase, "evaluate option", &test_cases, run);
 }
+
+test "result" {
+    const test_cases = [_]TestCase{
+        .{
+            .description = "in match",
+            .source =
+            \\foo = (x) -> 
+            \\    match x with
+            \\    | Ok(val) -> val + "baz"
+            \\    | Err(val) -> val + "baz"
+            \\assert(foo(Ok("foo")) == "foobaz")
+            \\assert(foo(Err("bar")) == "barbaz")
+            ,
+        },
+        .{
+            .description = "equality",
+            .source =
+            \\a = match Ok(1) with
+            \\| Ok(1) -> 1
+            \\| Err(_) -> 0
+            \\assert(a == 1)
+            \\
+            \\assert(Err("foo") == Err("foo"))
+            \\assert(Ok("foo") == Ok("foo"))
+            \\foo = 2
+            \\assert(Ok(foo) == Ok(foo))
+            \\msg = "bar"
+            \\assert(Err(msg) == Err(msg))
+            ,
+        },
+    };
+
+    try test_utils.runTests(TestCase, "evaluate result", &test_cases, run);
+}

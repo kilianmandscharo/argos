@@ -605,6 +605,16 @@ pub const VirtualMachine = struct {
                     const obj = try self.runtime_allocator.allocateSome(val);
                     self.swapTop(value.wrapObj(obj));
                 },
+                .OkInit => {
+                    const val = self.peekTop();
+                    const obj = try self.runtime_allocator.allocateOk(val);
+                    self.swapTop(value.wrapObj(obj));
+                },
+                .ErrInit => {
+                    const val = self.peekTop();
+                    const obj = try self.runtime_allocator.allocateErr(val.asObj().asString());
+                    self.swapTop(value.wrapObj(obj));
+                },
                 .RecordInit => {
                     var count = readU16(&ip, frame);
                     const fields = try self.gc_alloc.alloc(value.Value, count);
@@ -620,9 +630,20 @@ pub const VirtualMachine = struct {
                     const index = readU16(&ip, frame);
                     self.push(record.fields[index]);
                 },
-                .Unwrap => {
+                .UnwrapOption => {
                     const some = self.peekTop();
                     self.swapTop(some.asObj().asSome().value);
+                },
+                .UnwrapResult => {
+                    const val = switch (self.peekTop().asObj().asResult().value) {
+                        .Ok => |v| v,
+                        .Err => |s| value.wrapObj(&s.obj),
+                    };
+                    self.swapTop(val);
+                },
+                .IsOk => {
+                    const result = self.peekTop().asObj().asResult();
+                    self.push(value.wrapBool(result.value == .Ok));
                 },
                 .Return => {
                     const result = self.pop();
@@ -730,6 +751,10 @@ pub const VirtualMachine = struct {
                     .List => listEqual(a.asObj().asList(), b.asObj().asList()),
                     .ListItem => isEqual(a.asObj().asListItem().value, b.asObj().asListItem().value),
                     .Record => recordEqual(a.asObj().asRecord(), b.asObj().asRecord()),
+                    .Result => switch (obj.asResult().value) {
+                        .Ok => |v| isEqual(v, b.asObj().asResult().value.Ok),
+                        .Err => |s| strEqual(s, b.asObj().asResult().value.Err),
+                    },
                     .Function, .NativeFn, .Closure, .Upvalue, .Array, .Table => obj == b.asObj(),
                 };
             },

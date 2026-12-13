@@ -25,6 +25,7 @@ pub const Type = union(enum) {
     Array: *const Type,
     Table: *Table,
     Option: *const Type,
+    Result: *const Type,
 
     pub fn prune(self: *const Type) *const Type {
         switch (self.*) {
@@ -108,6 +109,7 @@ pub const Type = union(enum) {
                 if (f.is_generic) try writer.print(" (generic)", .{});
             },
             .Option => |o| try writer.print("Option ({f})", .{o}),
+            .Result => |o| try writer.print("Result ({f})", .{o}),
         }
     }
 };
@@ -319,6 +321,10 @@ pub const TypeChecker = struct {
         return try self.createType(.{ .Option = t });
     }
 
+    pub fn result(self: *TypeChecker, t: *const Type) !*const Type {
+        return try self.createType(.{ .Result = t });
+    }
+
     pub fn variable(self: *TypeChecker) !*const Type {
         const v = try self.newVar();
         return try self.createType(.{ .Var = v });
@@ -384,21 +390,12 @@ pub const TypeChecker = struct {
     fn copy(self: *TypeChecker, freshVars: std.AutoHashMapUnmanaged(*Var, *const Type), t: *const Type) !*const Type {
         const resolved = t.prune();
         return switch (resolved.*) {
-            .Var => |v| {
-                return freshVars.get(v) orelse resolved;
-            },
-            .List => |l| {
-                return try self.list(try self.copy(freshVars, l));
-            },
-            .Option => |o| {
-                return try self.option(try self.copy(freshVars, o));
-            },
-            .Array => |a| {
-                return try self.array(try self.copy(freshVars, a));
-            },
-            .Table => |tbl| {
-                return try self.table(try self.copy(freshVars, tbl.key), try self.copy(freshVars, tbl.value));
-            },
+            .Var => |v| freshVars.get(v) orelse resolved,
+            .List => |l| try self.list(try self.copy(freshVars, l)),
+            .Option => |o| try self.option(try self.copy(freshVars, o)),
+            .Result => |r| try self.result(try self.copy(freshVars, r)),
+            .Array => |a| try self.array(try self.copy(freshVars, a)),
+            .Table => |tbl| try self.table(try self.copy(freshVars, tbl.key), try self.copy(freshVars, tbl.value)),
             .Func => |f| {
                 var from: std.ArrayList(*const Type) = .empty;
                 for (f.from) |param| {
@@ -458,6 +455,7 @@ pub const TypeChecker = struct {
             },
             .List => |l| try self.freeVars(out, l),
             .Option => |o| try self.freeVars(out, o),
+            .Result => |r| try self.freeVars(out, r),
             .Record => |r| for (r) |entry| try self.freeVars(out, entry.value),
             .Array => |a| try self.freeVars(out, a),
             .Table => |tbl| {
@@ -567,6 +565,8 @@ pub const TypeChecker = struct {
             try self.unify(a.Array, b.Array);
         } else if (a.* == .Option and b.* == .Option) {
             try self.unify(a.Option, b.Option);
+        } else if (a.* == .Result and b.* == .Result) {
+            try self.unify(a.Result, b.Result);
         } else if (a.* == .Table and b.* == .Table) {
             try self.unify(a.Table.key, b.Table.key);
             try self.unify(a.Table.value, b.Table.value);
@@ -726,7 +726,7 @@ pub const TypeChecker = struct {
 
     fn inferMatch(self: *TypeChecker, env: *Env, match: *const ast.Match) !*const Type {
         const target_t = try self.infer(env, match.target);
-        const result = try self.variable();
+        const return_t = try self.variable();
 
         var found_catch_all = false;
         var found_true = false;
@@ -734,6 +734,8 @@ pub const TypeChecker = struct {
         var found_unit = false;
         var found_some = false;
         var found_none = false;
+        var found_ok = false;
+        var found_err = false;
         var found_cons = false;
         var found_empty_list = false;
 
@@ -742,7 +744,7 @@ pub const TypeChecker = struct {
                 .Identifier => |name| {
                     found_catch_all = true;
                     const inner_env = if (isDiscard(name)) env else try Env.initAndSet(self.scratch(), env, name, .initMonoEmpty(target_t));
-                    try self.unify(try self.infer(inner_env, arm.expression), result);
+                    try self.unify(try self.infer(inner_env, arm.expression), return_t);
                 },
                 .Binary => |*binary| {
                     switch (binary.operator) {
@@ -761,11 +763,11 @@ pub const TypeChecker = struct {
                                 try inner_env.set(self.scratch(), binary.right.data.Identifier, .initMonoEmpty(fresh_var));
                             }
                             const t = try self.infer(inner_env, arm.expression);
-                            try self.unify(t, result);
+                            try self.unify(t, return_t);
                         },
                         else => {
                             try self.unify(target_t, try self.infer(env, arm.pattern));
-                            try self.unify(try self.infer(env, arm.expression), result);
+                            try self.unify(try self.infer(env, arm.expression), return_t);
                         },
                     }
                 },
@@ -777,17 +779,48 @@ pub const TypeChecker = struct {
                                 const opt_t = try self.option(try self.variable());
                                 try self.unify(target_t, opt_t);
                                 const inner_env = try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(opt_t.Option));
-                                const t = try self.infer(inner_env, arm.expression);
-                                try self.unify(t, result);
+                                try self.unify(try self.infer(inner_env, arm.expression), return_t);
                             } else {
                                 try self.unify(target_t, try self.option(try self.infer(env, e)));
+                                try self.unify(try self.infer(env, arm.expression), return_t);
                             }
                         },
                         .None => {
                             found_none = true;
-                            const t = try self.infer(env, arm.expression);
-                            try self.unify(t, result);
                             try self.unify(target_t, try self.option(try self.variable()));
+                            try self.unify(try self.infer(env, arm.expression), return_t);
+                        },
+                    }
+                },
+                .Result => |res| {
+                    switch (res) {
+                        .Ok => |e| {
+                            found_ok = true;
+                            if (e.data == .Identifier) {
+                                const result_t = try self.result(try self.variable());
+                                try self.unify(target_t, result_t);
+                                const inner_env = try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(result_t.Result));
+                                try self.unify(try self.infer(inner_env, arm.expression), return_t);
+                            } else {
+                                try self.unify(try self.infer(env, arm.expression), return_t);
+                                try self.unify(target_t, try self.result(try self.infer(env, e)));
+                            }
+                        },
+                        .Err => |e| {
+                            found_err = true;
+                            if (e.data == .Identifier) {
+                                const result_t = try self.result(try self.variable());
+                                try self.unify(target_t, result_t);
+                                const inner_env = try Env.initAndSet(self.scratch(), env, e.data.Identifier, .initMonoEmpty(result_t.Result));
+                                try self.unify(try self.infer(inner_env, arm.expression), return_t);
+                            } else {
+                                self.unify(try self.infer(env, e), c(.String)) catch |err| {
+                                    self.script_context.markSpan(e.span, "expected string as arg for Err", .{});
+                                    return err;
+                                };
+                                try self.unify(target_t, try self.result(try self.variable()));
+                                try self.unify(try self.infer(env, arm.expression), return_t);
+                            }
                         },
                     }
                 },
@@ -807,7 +840,7 @@ pub const TypeChecker = struct {
                         else => {},
                     }
                     try self.unify(target_t, try self.infer(env, arm.pattern));
-                    try self.unify(try self.infer(env, arm.expression), result);
+                    try self.unify(try self.infer(env, arm.expression), return_t);
                 },
             }
         }
@@ -823,13 +856,16 @@ pub const TypeChecker = struct {
             .Option => {
                 if (!found_catch_all and (!found_some or !found_none)) return error.NonExhaustiveMatch;
             },
+            .Result => {
+                if (!found_catch_all and (!found_ok or !found_err)) return error.NonExhaustiveMatch;
+            },
             .List => {
                 if (!found_catch_all and (!found_cons or !found_empty_list)) return error.NonExhaustiveMatch;
             },
             else => if (!found_catch_all) return error.NonExhaustiveMatch,
         }
 
-        return result;
+        return return_t;
     }
 
     fn shouldGeneralize(expr: *const ast.Expression) bool {
@@ -849,13 +885,13 @@ pub const TypeChecker = struct {
                     const inner_env = try Env.init(self.scratch(), env);
                     try inner_env.set(self.scratch(), declaration.left, .initMonoEmpty(try self.variable())); // for recursive calls
 
-                    const result = try self.inferFunction(inner_env, &declaration.right.data.Function);
-                    try self.type_map.put(self.compiler_arena, declaration.right, result.t);
+                    const infer_result = try self.inferFunction(inner_env, &declaration.right.data.Function);
+                    try self.type_map.put(self.compiler_arena, declaration.right, infer_result.t);
 
-                    const scheme: Scheme = if (should_generalize) try self.generalize(env, result.t) else .{ .Mono = result.t };
-                    if (scheme == .Poly) result.t.Func.is_generic = true;
+                    const scheme: Scheme = if (should_generalize) try self.generalize(env, infer_result.t) else .{ .Mono = infer_result.t };
+                    if (scheme == .Poly) infer_result.t.Func.is_generic = true;
 
-                    try env.set(self.scratch(), declaration.left, .{ .scheme = scheme, .param_types = result.params });
+                    try env.set(self.scratch(), declaration.left, .{ .scheme = scheme, .param_types = infer_result.params });
                 } else {
                     const t = try self.infer(env, declaration.right);
                     const scheme: Scheme = if (should_generalize) try self.generalize(env, t) else .{ .Mono = t };
@@ -1008,29 +1044,41 @@ pub const TypeChecker = struct {
             },
             .Match => |*match| try self.inferMatch(env, match),
             .If => |ifExpr| {
-                const result = try self.variable();
+                const return_t = try self.variable();
                 for (ifExpr.arms) |arm| {
                     try self.unify(try self.infer(env, arm.condition), c(.Boolean));
-                    try self.unify(try self.infer(env, arm.then), result);
+                    try self.unify(try self.infer(env, arm.then), return_t);
                 }
                 if (ifExpr.alt) |alt| {
-                    try self.unify(try self.infer(env, alt), result);
+                    try self.unify(try self.infer(env, alt), return_t);
                 } else {
-                    try self.unify(result, c(.Unit));
+                    try self.unify(return_t, c(.Unit));
                 }
-                return result;
+                return return_t;
             },
             .Identifier => |name| try self.instantiate(try self.mustResolveIdentifier(env, expr, name)),
             .Function => |f| {
                 const inner_env = try Env.init(self.scratch(), env);
-                const result = try self.inferFunction(inner_env, &f);
-                try self.type_map.put(self.compiler_arena, expr, result.t);
-                return result.t;
+                const infer_result = try self.inferFunction(inner_env, &f);
+                try self.type_map.put(self.compiler_arena, expr, infer_result.t);
+                return infer_result.t;
             },
             .Option => |opt| {
                 return switch (opt) {
                     .Some => |e| try self.option(try self.infer(env, e)),
                     .None => try self.option(try self.variable()),
+                };
+            },
+            .Result => |res| {
+                return switch (res) {
+                    .Ok => |e| try self.result(try self.infer(env, e)),
+                    .Err => |e| {
+                        self.unify(try self.infer(env, e), c(.String)) catch |err| {
+                            self.script_context.markSpan(e.span, "expected string as arg for Err", .{});
+                            return err;
+                        };
+                        return try self.result(try self.variable());
+                    },
                 };
             },
             .String => c(.String),
