@@ -817,6 +817,195 @@ test "type checker" {
             ,
             .expected_error = error.UnboundVar,
         },
+        .{
+            .description = "try in function",
+            .source =
+            \\foo = () -> Some(1)
+            \\bar = () -> Some(2)
+            \\() -> Some(foo()? + bar()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "single try, payload passes through",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "same call tried twice",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(foo()? + foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "try inside arithmetic with literal",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(foo()? + 1)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "try result is T, so it can feed a comparison",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(foo()? == 1)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Boolean))),
+        },
+        .{
+            .description = "try on string payload",
+            .source =
+            \\foo = () -> Some("hi")
+            \\() -> Some(foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.String))),
+        },
+        .{
+            .description = "try across a function that itself uses try",
+            .source =
+            \\foo = () -> Some(1)
+            \\baz = () -> Some(foo()? + 1)
+            \\() -> Some(baz()? + foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "double try unwraps nested options",
+            .source =
+            \\foo = () -> Some(Some(1))
+            \\() -> Some(foo()??)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "try inside a nested lambda uses the inner function",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(() -> Some(foo()?))
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))))),
+        },
+        .{
+            .description = "try in one branch of an if",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> if true then Some(foo()?) else None
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "try on a function that always returns None",
+            .source =
+            \\foo = () -> None
+            \\() -> Some(foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try optionType(alloc, try varType(alloc, .empty))),
+        },
+        .{
+            .description = "try on a function parameter",
+            .source =
+            \\foo = (x) -> Some(x? + 1)
+            \\foo(Some(1))
+            ,
+            .expected = try optionType(alloc, c(.Integer)),
+        },
+        .{
+            .description = "try in function that returns a non-Option",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> foo()? + 1
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "forgot to wrap the result",
+            .source =
+            \\foo = () -> Some(1)
+            \\bar = () -> Some(2)
+            \\() -> foo()? + bar()?
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "option try inside a function that returns Result",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Ok(foo()?)
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "result try inside a function that returns Option",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Some(foo()?)
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "try on a non-Option operand",
+            .source =
+            \\foo = () -> 1
+            \\() -> Some(foo()?)
+            ,
+            .expected_error = error.MissingInstance,
+        },
+        .{
+            .description = "try on literal",
+            .source = "() -> Some(1?)",
+            .expected_error = error.MissingInstance,
+        },
+        .{
+            .description = "try yields T, not Option<T>",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some("s" + foo()?)
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "try result used with mismatched operand",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(foo()? + "s")
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "double try on a flat Option",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(foo()??)
+            ,
+            .expected_error = error.MissingInstance,
+        },
+        .{
+            .description = "try binds to the inner lambda, which returns a non-Option",
+            .source =
+            \\foo = () -> Some(1)
+            \\() -> Some(() -> foo()?)
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "unbound function under try",
+            .source = "() -> Some(nope()?)",
+            .expected_error = error.UnboundVar,
+        },
+        .{
+            .description = "try outside any function",
+            .source =
+            \\foo = () -> Some(1)
+            \\foo()?
+            ,
+            .expected_error = error.CantUnify,
+        },
     };
 
     const result_test_cases = [_]TypeCheckerTestCase{
@@ -914,6 +1103,154 @@ test "type checker" {
             \\foo(Err("foo"))
             ,
             .expected_error = error.UnboundVar,
+        },
+        .{
+            .description = "try",
+            .source =
+            \\Ok(Ok(1)?)
+            ,
+            .expected = try resultType(alloc, c(.Integer)),
+        },
+        .{
+            .description = "try in function",
+            .source =
+            \\foo = () -> Ok(1)
+            \\bar = () -> Ok(2)
+            \\() -> Ok(foo()? + bar()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "single try, payload passes through",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "same call tried twice",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(foo()? + foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "try inside arithmetic with literal",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(foo()? + 1)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "try result is T, so it can feed a comparison",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(foo()? == 1)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.Boolean))),
+        },
+        .{
+            .description = "try on string payload",
+            .source =
+            \\foo = () -> Ok("hi")
+            \\() -> Ok(foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.String))),
+        },
+        .{
+            .description = "try across a function that itself uses try",
+            .source =
+            \\foo = () -> Ok(1)
+            \\baz = () -> Ok(foo()? + 1)
+            \\() -> Ok(baz()? + foo()?)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "double try unwraps nested results",
+            .source =
+            \\foo = () -> Ok(Ok(1))
+            \\() -> Ok(foo()??)
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, c(.Integer))),
+        },
+        .{
+            .description = "try inside a nested lambda uses the inner function",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(() -> Ok(foo()?))
+            ,
+            .expected = try funcType(alloc, &.{}, try resultType(alloc, try funcType(alloc, &.{}, try resultType(alloc, c(.Integer))))),
+        },
+        .{
+            .description = "try in function that returns a non-Result",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> foo()? + 1
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "forgot to wrap the result",
+            .source =
+            \\foo = () -> Ok(1)
+            \\bar = () -> Ok(2)
+            \\() -> foo()? + bar()?
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "try on a non-Result operand",
+            .source =
+            \\foo = () -> 1
+            \\() -> Ok(foo()?)
+            ,
+            .expected_error = error.MissingInstance,
+        },
+        .{
+            .description = "try on literal",
+            .source = "() -> Ok(1?)",
+            .expected_error = error.MissingInstance,
+        },
+        .{
+            .description = "try result used with mismatched operand",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(foo()? + "s")
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "double try on a flat Result",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(foo()??)
+            ,
+            .expected_error = error.MissingInstance,
+        },
+        .{
+            .description = "try binds to the inner lambda, which returns a non-Result",
+            .source =
+            \\foo = () -> Ok(1)
+            \\() -> Ok(() -> foo()?)
+            ,
+            .expected_error = error.CantUnify,
+        },
+        .{
+            .description = "unbound function under try",
+            .source = "() -> Ok(nope()?)",
+            .expected_error = error.UnboundVar,
+        },
+        .{
+            .description = "try outside any function",
+            .source =
+            \\foo = () -> Ok(1)
+            \\foo()?
+            ,
+            .expected_error = error.CantUnify,
         },
     };
 

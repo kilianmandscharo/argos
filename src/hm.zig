@@ -59,6 +59,10 @@ pub const Type = union(enum) {
                 .Record => true,
                 else => false,
             },
+            .Try => switch (self.*) {
+                .Option, .Result => true,
+                else => false,
+            },
         };
     }
 
@@ -135,7 +139,7 @@ const Const = enum {
     Boolean,
 };
 
-pub const Class = enum { Plus, Num, Ord, Hash };
+pub const Class = enum { Plus, Num, Ord, Hash, Try };
 
 pub const Var = struct {
     id: u32,
@@ -252,6 +256,7 @@ pub const TypeChecker = struct {
     current_var_id: u32 = 0,
     type_map: TypeMap,
     script_context: *vm.ScriptContext,
+    current_return_t: ?*const Type,
 
     const VarSet = std.AutoArrayHashMapUnmanaged(*Var, void);
     pub const TypeMap = std.AutoArrayHashMapUnmanaged(*const ast.Expression, *const Type);
@@ -262,6 +267,7 @@ pub const TypeChecker = struct {
             .scratch_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator),
             .type_map = .empty,
             .script_context = script_context,
+            .current_return_t = null,
         };
     }
 
@@ -597,7 +603,7 @@ pub const TypeChecker = struct {
         return error.UnboundVar;
     }
 
-    fn inferFunction(self: *TypeChecker, env: *Env, f: *const ast.Function) !struct { t: *const Type, params: Params } {
+    fn inferFunction(self: *TypeChecker, env: *Env, expr: *const ast.Expression, f: *const ast.Function) !struct { t: *const Type, params: Params } {
         var params: std.ArrayList(*const Type) = .empty;
         var param_types: std.ArrayList(Param) = .empty;
         var found_default = false;
@@ -632,7 +638,22 @@ pub const TypeChecker = struct {
             }
         }
 
-        return .{ .t = try self.function(params.items, try self.infer(env, f.body)), .params = param_types.items };
+        const func_name = if (f.name) |name| name else "<lambda>";
+
+        const prev_return_t = self.current_return_t;
+        self.current_return_t = null;
+        defer self.current_return_t = prev_return_t;
+
+        const to = try self.infer(env, f.body);
+
+        if (self.current_return_t) |t| {
+            self.unify(to, t) catch |err| {
+                self.script_context.markSpan(expr.span, "invalid return type for function {s}", .{func_name});
+                return err;
+            };
+        }
+
+        return .{ .t = try self.function(params.items, to), .params = param_types.items };
     }
 
     fn inferCallWithParams(self: *TypeChecker, env: *Env, func_t: *Func, args: []const *const ast.Expression, param_types: Params) !*const Type {
@@ -885,7 +906,7 @@ pub const TypeChecker = struct {
                     const inner_env = try Env.init(self.scratch(), env);
                     try inner_env.set(self.scratch(), declaration.left, .initMonoEmpty(try self.variable())); // for recursive calls
 
-                    const infer_result = try self.inferFunction(inner_env, &declaration.right.data.Function);
+                    const infer_result = try self.inferFunction(inner_env, declaration.right, &declaration.right.data.Function);
                     try self.type_map.put(self.compiler_arena, declaration.right, infer_result.t);
 
                     const scheme: Scheme = if (should_generalize) try self.generalize(env, infer_result.t) else .{ .Mono = infer_result.t };
@@ -927,7 +948,33 @@ pub const TypeChecker = struct {
                     else => return error.InvalidUnaryOperator,
                 }
             },
-            .Postfix => @panic("not implemented"),
+            .Postfix => |postfix| {
+                switch (postfix.operator) {
+                    .Question => {
+                        const t = try self.infer(env, postfix.left);
+
+                        self.unify(t, try self.variableWithConstraints(&.{.Try})) catch |err| {
+                            self.script_context.markSpan(expr.span, "expected Try on left side of {f}", .{postfix.operator});
+                            return err;
+                        };
+
+                        const return_t = switch (t.prune().*) {
+                            .Option => try self.option(try self.variable()),
+                            .Result => try self.result(try self.variable()),
+                            else => try self.variableWithConstraints(&.{.Try}),
+                        };
+
+                        self.current_return_t = return_t;
+
+                        return switch (t.prune().*) {
+                            .Option => |o| o,
+                            .Result => |r| r,
+                            else => t,
+                        };
+                    },
+                    else => return error.InvalidPostfixOperator,
+                }
+            },
             .Binary => |binary| {
                 const lt = try self.infer(env, binary.left);
                 const rt = try self.infer(env, binary.right);
@@ -1060,7 +1107,7 @@ pub const TypeChecker = struct {
             .Identifier => |name| try self.instantiate(try self.mustResolveIdentifier(env, expr, name)),
             .Function => |f| {
                 const inner_env = try Env.init(self.scratch(), env);
-                const infer_result = try self.inferFunction(inner_env, &f);
+                const infer_result = try self.inferFunction(inner_env, expr, &f);
                 try self.type_map.put(self.compiler_arena, expr, infer_result.t);
                 return infer_result.t;
             },
