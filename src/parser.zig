@@ -368,7 +368,7 @@ fn parseGrouping(parser: *Parser, prev_token_type: ?scanner.TokenType) !ast.Expr
             }
         }
 
-        return .init(.{ .Function = .{ .params = params.items, .body = body, .name = function_name } }, .init(token.start, parser.getCurrent().end));
+        return .init(.{ .Function = .{ .params = params.items, .body = body, .name = function_name } }, .init(token.start, parser.getCurrent().start));
     }
 
     if (result.list.items.len == 1) return result.list.items[0].*;

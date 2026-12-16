@@ -1121,3 +1121,30 @@ test "result" {
 
     try test_utils.runTests(TestCase, "evaluate result", &test_cases, run);
 }
+
+test "try" {
+    const test_cases = [_]TestCase{
+        .{
+            .description = "option",
+            .source =
+            \\foo = (x) -> if x <= 0 then None else Some(x)
+            \\bar = (a, b) -> Some(foo(a)? + foo(b)?)
+            \\assert(bar(1, 2) == Some(3))
+            \\assert(bar(0, 2) == None)
+            \\assert(bar(2, 0) == None)
+            ,
+        },
+        .{
+            .description = "result",
+            .source =
+            \\foo = (x) -> if x <= 0 then Err("foo") else Ok(x)
+            \\bar = (a, b) -> Ok(foo(a)? + foo(b)?)
+            \\assert(bar(1, 2) == Ok(3))
+            \\assert(bar(0, 2) == Err("foo"))
+            \\assert(bar(2, 0) == Err("foo"))
+            ,
+        },
+    };
+
+    try test_utils.runTests(TestCase, "evaluate try", &test_cases, run);
+}

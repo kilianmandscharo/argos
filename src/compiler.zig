@@ -594,9 +594,8 @@ pub const Compiler = struct {
             if (arm.pattern.data == .Option and arm.pattern.data.Option == .Some) {
                 switch (arm.pattern.data.Option.Some.data) {
                     .Identifier => |name| {
-                        try self.emitConstant(.None);
-
-                        const then_jump = try self.emitJump(.JumpIfEq);
+                        try self.emitOp(.IsSome);
+                        const then_jump = try self.emitJump(.JumpIfFalse);
 
                         try self.emitOp(.Pop);
                         try self.emitOp(.UnwrapOption);
@@ -773,7 +772,48 @@ pub const Compiler = struct {
                     else => unreachable,
                 }
             },
-            .Postfix => @panic("not implemented"),
+            .Postfix => |postfix| {
+                switch (postfix.operator) {
+                    .Question => {
+                        try self.compileExpression(postfix.left);
+
+                        switch (self.getType(postfix.left).*) {
+                            .Option => {
+                                try self.emitOp(.IsSome);
+                                const false_jump = try self.emitJump(.JumpIfFalse);
+
+                                try self.emitOp(.Pop);
+                                try self.emitOp(.UnwrapOption);
+
+                                const true_jump = try self.emitJump(.Jump);
+
+                                try self.patchJump(false_jump);
+                                try self.emitOp(.Pop);
+                                try self.emitOp(.Return);
+
+                                try self.patchJump(true_jump);
+                            },
+                            .Result => {
+                                try self.emitOp(.IsOk);
+                                const false_jump = try self.emitJump(.JumpIfFalse);
+
+                                try self.emitOp(.Pop);
+                                try self.emitOp(.UnwrapResult);
+
+                                const true_jump = try self.emitJump(.Jump);
+
+                                try self.patchJump(false_jump);
+                                try self.emitOp(.Pop);
+                                try self.emitOp(.Return);
+
+                                try self.patchJump(true_jump);
+                            },
+                            else => return error.InvalidTypeInTry,
+                        }
+                    },
+                    else => return error.InvalidPostfixOperator,
+                }
+            },
             .Binary => |binary| {
                 try self.compileExpression(binary.left);
 

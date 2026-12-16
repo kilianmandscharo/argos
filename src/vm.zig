@@ -521,17 +521,17 @@ pub const VirtualMachine = struct {
                     const offset = readU16(&ip, frame);
                     if (isFalsey(self.peekTop())) ip += offset;
                 },
+                .JumpIfTrue => {
+                    const offset = readU16(&ip, frame);
+                    if (!isFalsey(self.peekTop())) ip += offset;
+                },
                 .JumpIfNotEq => {
                     const offset = readU16(&ip, frame);
-                    if (!isEqual(self.peek(1), self.peekTop())) {
-                        ip += offset;
-                    }
+                    if (!isEqual(self.peek(1), self.peekTop())) ip += offset;
                 },
                 .JumpIfEq => {
                     const offset = readU16(&ip, frame);
-                    if (isEqual(self.peek(1), self.peekTop())) {
-                        ip += offset;
-                    }
+                    if (isEqual(self.peek(1), self.peekTop())) ip += offset;
                 },
                 .IsEmpty => {
                     const val = self.peekTop();
@@ -645,24 +645,33 @@ pub const VirtualMachine = struct {
                     const result = self.peekTop().asObj().asResult();
                     self.push(value.wrapBool(result.value == .Ok));
                 },
-                .Return => {
-                    const result = self.pop();
-                    self.closeUpvalues(&self.stack[frame.stack_offset]);
-                    self.frame_count -= 1;
-                    if (self.frame_count == 0) {
-                        _ = self.pop();
-                        return;
-                    }
-                    self.stack_top = frame.stack_offset;
-                    self.push(result);
-                    frame = &self.frames[self.frame_count - 1];
-                    ip = frame.ip;
+                .IsSome => {
+                    self.push(value.wrapBool(self.peekTop().isObjType(.Some)));
                 },
                 .CloneAndPopFirst => {
                     const list = self.pop().asObj().asList();
                     const result = try list.cloneAndPopFirst(self.runtime_allocator);
                     self.push(result.value.?);
                     self.push(value.wrapObj(&result.new_list.obj));
+                },
+                .Return => {
+                    const val = self.pop();
+                    self.closeUpvalues(&self.stack[frame.stack_offset]);
+                    self.frame_count -= 1;
+                    if (self.frame_count == 0) {
+                        if (val.isObjType(.Result)) {
+                            const result = val.asObj().asResult();
+                            if (result.value == .Err) {
+                                std.debug.print("script finished with error: {s}\n", .{result.value.Err.chars});
+                            }
+                        }
+                        _ = self.pop();
+                        return;
+                    }
+                    self.stack_top = frame.stack_offset;
+                    self.push(val);
+                    frame = &self.frames[self.frame_count - 1];
+                    ip = frame.ip;
                 },
             }
         }

@@ -52,6 +52,7 @@ pub const OpCode = enum(u8) {
     SwapPop,
     GetLocal,
     JumpIfFalse,
+    JumpIfTrue,
     JumpIfNotEq,
     JumpIfEq,
     Jump,
@@ -78,6 +79,7 @@ pub const OpCode = enum(u8) {
     UnwrapOption,
     UnwrapResult,
     IsOk,
+    IsSome,
 };
 
 pub const OpByte = union(enum) {
@@ -176,6 +178,7 @@ pub const Chunk = struct {
             .Constant => return constantInstruction(self, "OP_CONSTANT", offset),
             .GetLocal => return byteInstruction(self, "OP_GET_LOCAL", offset),
             .JumpIfFalse => return jumpByteInstruction(self, "OP_JUMP_IF_FALSE", offset, 1),
+            .JumpIfTrue => return jumpByteInstruction(self, "OP_JUMP_IF_TRUE", offset, 1),
             .JumpIfNotEq => return jumpByteInstruction(self, "OP_JUMP_IF_NOT_EQ", offset, 1),
             .JumpIfEq => return jumpByteInstruction(self, "OP_JUMP_IF_EQ", offset, 1),
             .Jump => return jumpByteInstruction(self, "OP_JUMP", offset, 1),
@@ -186,6 +189,7 @@ pub const Chunk = struct {
             .UnwrapOption => return simpleInstruction("OP_UNWRAP_OPTION", offset),
             .UnwrapResult => return simpleInstruction("OP_UNWRAP_RESULT", offset),
             .IsOk => return simpleInstruction("OP_IS_OK", offset),
+            .IsSome => return simpleInstruction("OP_IS_SOME", offset),
             .SwapCloseUpvalue => return simpleInstruction("OP_SWAP_CLOSE_UPVALUE", offset),
             .CloneAndPopFirst => return simpleInstruction("OP_CLONE_AND_POP_FIRST", offset),
             .ListInit => return twoByteInstruction(self, "OP_LIST_INIT", offset),
