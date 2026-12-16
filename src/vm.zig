@@ -521,10 +521,6 @@ pub const VirtualMachine = struct {
                     const offset = readU16(&ip, frame);
                     if (isFalsey(self.peekTop())) ip += offset;
                 },
-                .JumpIfTrue => {
-                    const offset = readU16(&ip, frame);
-                    if (!isFalsey(self.peekTop())) ip += offset;
-                },
                 .JumpIfNotEq => {
                     const offset = readU16(&ip, frame);
                     if (!isEqual(self.peek(1), self.peekTop())) ip += offset;
