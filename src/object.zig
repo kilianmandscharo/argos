@@ -344,29 +344,11 @@ pub const ObjArray = struct {
 
 const ValueContext = struct {
     pub fn hash(_: ValueContext, val: value.Value) u64 {
-        return switch (val) {
-            .Int => |int| std.hash.Wyhash.hash(0, std.mem.asBytes(&int)),
-            .Obj => |obj| {
-                switch (obj.type) {
-                    .String => {
-                        var s = obj.asString();
-                        if (s.hash_valid) return s.hash;
-                        s.hash = std.hash.Wyhash.hash(0, s.chars);
-                        s.hash_valid = true;
-                        return s.hash;
-                    },
-                    else => {
-                        const addr: usize = @intFromPtr(obj);
-                        return std.hash.Wyhash.hash(0, std.mem.asBytes(&addr));
-                    },
-                }
-            },
-            else => @panic("invalid table key"),
-        };
+        return val.hash();
     }
 
     pub fn eql(_: ValueContext, a: value.Value, b: value.Value) bool {
-        return virtual_machine.VirtualMachine.isEqual(a, b);
+        return value.isEqual(a, b);
     }
 };
 

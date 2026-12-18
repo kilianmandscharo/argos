@@ -427,12 +427,12 @@ pub const VirtualMachine = struct {
                 },
                 .Not => {
                     const val = self.peekTop();
-                    self.swapTop(value.wrapBool(isFalsey(val)));
+                    self.swapTop(value.wrapBool(value.isFalsey(val)));
                 },
                 .Equal => {
                     const b = self.pop();
                     const a = self.peekTop();
-                    self.swapTop(value.wrapBool(isEqual(a, b)));
+                    self.swapTop(value.wrapBool(value.isEqual(a, b)));
                 },
                 .GreaterInt => {
                     const b = self.pop();
@@ -519,15 +519,15 @@ pub const VirtualMachine = struct {
                 },
                 .JumpIfFalse => {
                     const offset = readU16(&ip, frame);
-                    if (isFalsey(self.peekTop())) ip += offset;
+                    if (value.isFalsey(self.peekTop())) ip += offset;
                 },
                 .JumpIfNotEq => {
                     const offset = readU16(&ip, frame);
-                    if (!isEqual(self.peek(1), self.peekTop())) ip += offset;
+                    if (!value.isEqual(self.peek(1), self.peekTop())) ip += offset;
                 },
                 .JumpIfEq => {
                     const offset = readU16(&ip, frame);
-                    if (isEqual(self.peek(1), self.peekTop())) ip += offset;
+                    if (value.isEqual(self.peek(4), self.peekTop())) ip += offset;
                 },
                 .IsEmpty => {
                     const val = self.peekTop();
@@ -710,59 +710,5 @@ pub const VirtualMachine = struct {
         new_list.reverse_in_place();
 
         return self.pop();
-    }
-
-    fn isFalsey(val: value.Value) bool {
-        return val == .Bool and !val.Bool;
-    }
-
-    fn strEqual(a: *object.ObjString, b: *object.ObjString) bool {
-        if (a == b) return true;
-        if (a.interned and b.interned) return false;
-        if (a.chars.len != b.chars.len) return false;
-        if (a.hash_valid and b.hash_valid and a.hash != b.hash) return false;
-        return std.mem.eql(u8, a.chars, b.chars);
-    }
-
-    fn listEqual(a: *object.ObjList, b: *object.ObjList) bool {
-        var it_a = a.iterator();
-        var it_b = b.iterator();
-        while (true) {
-            const first = it_a.next();
-            const second = it_b.next();
-            if (first == null and second == null) return true;
-            if (first == null or second == null) return false;
-            if (!isEqual(first.?.value, second.?.value)) return false;
-        }
-    }
-
-    fn recordEqual(a: *object.ObjRecord, b: *object.ObjRecord) bool {
-        if (a.fields.len != b.fields.len) return false;
-        for (0..a.fields.len) |i| if (!isEqual(a.fields[i], b.fields[i])) return false;
-        return true;
-    }
-
-    pub fn isEqual(a: value.Value, b: value.Value) bool {
-        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
-        return switch (a) {
-            .Int => a.Int == b.Int,
-            .Float => a.Float == b.Float,
-            .Bool => a.Bool == b.Bool,
-            .Unit, .None => true,
-            .Obj => |obj| {
-                return switch (obj.type) {
-                    .String => strEqual(a.asObj().asString(), b.asObj().asString()),
-                    .Some => isEqual(a.asObj().asSome().value, b.asObj().asSome().value),
-                    .List => listEqual(a.asObj().asList(), b.asObj().asList()),
-                    .ListItem => isEqual(a.asObj().asListItem().value, b.asObj().asListItem().value),
-                    .Record => recordEqual(a.asObj().asRecord(), b.asObj().asRecord()),
-                    .Result => switch (obj.asResult().value) {
-                        .Ok => |v| isEqual(v, b.asObj().asResult().value.Ok),
-                        .Err => |s| strEqual(s, b.asObj().asResult().value.Err),
-                    },
-                    .Function, .NativeFn, .Closure, .Upvalue, .Array, .Table => obj == b.asObj(),
-                };
-            },
-        };
     }
 };
